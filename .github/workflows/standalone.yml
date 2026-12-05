@@ -1,0 +1,33 @@
+name: Standalone Rust
+on:
+  push:
+    branches: [standalone-rust]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify pair generator
+        working-directory: standalone
+        run: |
+          rustc --edition 2021 -O pair.rs -o pair
+          rustc --edition 2021 -O relay.rs -o independent-upload
+          ./pair up.example.org down.example.org 192.0.2.1 "$RUNNER_TEMP/pair"
+          jq -e '.outbounds[0].streamSettings.xhttpSettings.extra.downloadSettings.address == "down.example.org"' "$RUNNER_TEMP/pair/client.json"
+      - name: Test upload and direct download
+        run: |
+          curl -fsSL --retry 3 https://github.com/XTLS/Xray-core/releases/download/v25.12.8/Xray-linux-64.zip -o "$RUNNER_TEMP/xray.zip"
+          unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/xray"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash standalone/test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-linux-amd64
+          path: |
+            standalone/pair
+            standalone/independent-upload
+            standalone/SETUP.md
