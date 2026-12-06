@@ -7,7 +7,7 @@
 ## نصب MASQUE با باینری آماده
 
 برای نصب روی سرور ایران بدون Cargo، بستهٔ `masque-upload-linux-amd64` را از
-[لینک دانلود عمومی](https://github.com/ilioner1/CP-Tunnel/releases/download/masque-upload-offline-v1/masque-upload-linux-amd64.zip)
+[لینک دانلود عمومی](https://github.com/ilioner1/CP-Tunnel/releases/download/masque-upload-offline-v2/masque-upload-linux-amd64.zip)
 بگیرید و مراحل [راهنمای MASQUE](masque-upload/README.md#نصب-روی-ایران-با-باینری-آماده) را انجام دهید.
 
 ## نصب با curl

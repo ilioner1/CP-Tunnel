@@ -49,15 +49,14 @@ pub struct Write {
 
 pub struct Lane {
     pub family: u8,
-    pub latency: Duration,
     pub tx: mpsc::UnboundedSender<Write>,
     pub close: Notify,
     queue: Arc<Semaphore>,
 }
 
 impl Lane {
-    pub fn new(family: u8, latency: Duration, tx: mpsc::UnboundedSender<Write>) -> Self {
-        Self { family, latency, tx, close: Notify::new(), queue: Arc::new(Semaphore::new(4 * CHUNK)) }
+    pub fn new(family: u8, tx: mpsc::UnboundedSender<Write>) -> Self {
+        Self { family, tx, close: Notify::new(), queue: Arc::new(Semaphore::new(4 * CHUNK)) }
     }
 
     fn buffered(&self) -> usize {
@@ -99,14 +98,6 @@ impl Pool {
 
     fn select(&mut self, data: bool) -> Option<Arc<Lane>> {
         if self.lanes.is_empty() { return None; }
-        if data {
-            if let Some(lane) = self.lanes.iter()
-                .filter(|lane| !lane.tx.is_closed() && lane.buffered() < 3 * CHUNK)
-                .min_by_key(|lane| lane.latency)
-            {
-                return Some(lane.clone());
-            }
-        }
         let mut family = self.next_family;
         let groups = &self.families;
         if data && groups.iter().all(|group| !group.is_empty()) {
@@ -410,3 +401,23 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_rotates_across_ipv4_and_ipv6_lanes() {
+        let session = Session::new();
+        let (v4_tx, _v4_rx) = mpsc::unbounded_channel();
+        let (v6_tx, _v6_rx) = mpsc::unbounded_channel();
+        let v4 = Arc::new(Lane::new(4, v4_tx));
+        let v6 = Arc::new(Lane::new(6, v6_tx));
+        session.add(v4.clone());
+        session.add(v6.clone());
+
+        let mut pool = session.pool.lock().unwrap();
+        for expected in [&v4, &v6, &v4, &v6] {
+            assert!(Arc::ptr_eq(&pool.select(true).unwrap(), expected));
+        }
+    }
+}

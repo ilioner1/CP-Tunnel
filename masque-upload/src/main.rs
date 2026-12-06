@@ -283,7 +283,7 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
     }).await??;
     let rtt = start.elapsed();
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let lane = Arc::new(Lane::new(family, rtt, tx));
+    let lane = Arc::new(Lane::new(family, tx));
     {
         let _selection = runtime.select.lock().await;
         if runtime.session.counts().0 >= usize::from(runtime.args.max_paths) { return Ok(()); }

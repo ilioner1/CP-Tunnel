@@ -7,9 +7,8 @@ the XHTTP listener directly. The client split profile and domains are unchanged.
 
 The client uses the operator-supplied list of approved MASQUE peers, checking
 at most 40 per second with at most 50 connection attempts in flight and 500
-active paths. It prefers the lowest-latency path with queue room and moves
-traffic to other paths under backpressure. Queue occupancy does not measure
-the maximum bandwidth of a peer. Both the Rust client and Python gateway
+active paths. Upload data rotates through available paths using the queue-aware
+scheduler from Aether Bond, alternating IPv4 and IPv6 when both are available. Both the Rust client and Python gateway
 are based on ilioner1/masque-socks-relay's split-upload-v1.
 
 On the outside server, install Python venv support and start the gateway:
@@ -29,7 +28,7 @@ ily-masque-gateway.service after renewing that certificate.
 
 ## نصب روی ایران با باینری آماده
 
-[فایل ZIP نصب آفلاین برای Linux AMD64](https://github.com/ilioner1/CP-Tunnel/releases/download/masque-upload-offline-v1/masque-upload-linux-amd64.zip) را بگیرید. فایل ZIP را به `/root` روی سرور
+[فایل ZIP نصب آفلاین برای Linux AMD64](https://github.com/ilioner1/CP-Tunnel/releases/download/masque-upload-offline-v2/masque-upload-linux-amd64.zip) را بگیرید. فایل ZIP را به `/root` روی سرور
 ایران منتقل کنید. بسته روی Ubuntu 24.04 x86_64 ساخته می‌شود و نصب آن روی
 سرور ایران به Cargo یا دسترسی به GitHub و crates.io نیاز ندارد.
 
@@ -59,6 +58,23 @@ BASH
 ```bash
 sudo systemctl is-active ily-split-upload.service
 sudo ss -ltnp 'sport = :8880'
+```
+
+## به‌روزرسانی نصب موجود روی ایران
+
+از داخل پوشهٔ استخراج‌شدهٔ بستهٔ v2، دستور زیر را اجرا کنید. این دستور باینری
+رلهٔ ایران را عوض می‌کند و با تست TLS روی پورت ۸۸۸۰ صحت مسیر را بررسی می‌کند.
+اگر تست خطا بدهد، باینری قبلی برمی‌گردد. اطلاعات گیت‌وی، لیست IP و تنظیمات
+دانلود برای این به‌روزرسانی نیاز به تغییر ندارند.
+
+```bash
+sudo bash update-iran.sh
+```
+
+برای برگشت دستی به باینری قبلی از همین پوشه اجرا کنید:
+
+```bash
+sudo bash update-iran.sh rollback
 ```
 
 ## Build from source
