@@ -45,14 +45,14 @@ chmod +x mock
 "$bin" client --url wss://localhost:18443/bond --ca-file gw.pem --aether-bin "$PWD/mock" --aether-state "$PWD/state" --endpoints peers --socks-port 8880 --listen-ip 127.0.0.2 --probe-rate 50 --max-paths 500 >relay.log 2>&1 & relay=$!; pids+=("$relay")
 for i in {1..100}; do grep -q 'active=2' relay.log && break; sleep .2; done
 grep 'active=2' relay.log || { cat gw.log relay.log; exit 1; }
-# Before the Xray client starts, both open paths must exchange padded keepalives.
-for i in {1..40}; do
-  [[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 2 &&
-     $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 2 ]] && break
+# Before the Xray client starts, require repeated one-second padded keepalives on the open paths.
+for i in {1..25}; do
+  [[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 5 &&
+     $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 5 ]] && break
   sleep .2
 done
-[[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 2 &&
-   $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 2 ]] ||
+[[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 5 &&
+   $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 5 ]] ||
   { cat gw.log relay.log; exit 1; }
 SSL_CERT_FILE="$PWD/cert.pem" xray run -c client.json >client.log 2>&1 & client=$!; pids+=("$client")
 for i in {1..15}; do

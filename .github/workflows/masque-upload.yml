@@ -56,7 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=masque-upload-offline-v4
+          tag=masque-upload-offline-v5
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             exit 0
           fi
@@ -68,5 +68,5 @@ jobs:
           )
           gh release create "$tag" "$RUNNER_TEMP/masque-upload-linux-amd64.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "MASQUE upload offline installer v4 (Linux AMD64)" \
-            --notes "Public offline installation package for CP-Tunnel MASQUE upload. Keeps preconnected relay paths active with a small round trip every eight seconds. Includes an Iran-only updater."
+            --title "MASQUE upload offline installer v5 (Linux AMD64)" \
+            --notes "Public offline installation package for CP-Tunnel MASQUE upload. Keeps preconnected relay paths active with a small round trip every second. Includes an Iran-only updater."

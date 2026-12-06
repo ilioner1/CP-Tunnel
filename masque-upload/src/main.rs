@@ -35,8 +35,8 @@ use uuid::Uuid;
 use bond::{Lane, Session, CHUNK, HEADER};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
-const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(8);
-// 96-byte Ping + Pong and WebSocket headers cost ~1.08 GB/day at 500 paths.
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(1);
+// 96-byte Ping + Pong and WebSocket headers cost ~8.64 GB/day at 500 paths.
 const KEEPALIVE_PAYLOAD: usize = 96;
 const PEER_REFRESH: Duration = Duration::from_secs(5);
 const REFILL_INTERVAL: Duration = Duration::from_millis(200);
@@ -320,8 +320,8 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
     };
     let reads = async {
         // Spread the first heartbeat out when many paths connect together.
-        let jitter_ms = u64::from(Uuid::new_v4().as_bytes()[0]) * 20;
-        let mut next = tokio::time::Instant::now() + Duration::from_millis(1_000 + jitter_ms);
+        let phase = f64::from(Uuid::new_v4().as_bytes()[0]) / 256.0;
+        let mut next = tokio::time::Instant::now() + KEEPALIVE_INTERVAL.mul_f64(phase);
         let mut ping: Option<(Bytes, tokio::time::Instant)> = None;
         loop {
             let deadline = ping.as_ref().map_or(next, |(_, deadline)| *deadline);
