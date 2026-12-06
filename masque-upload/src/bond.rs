@@ -192,8 +192,7 @@ impl Session {
 
     pub fn counts(&self) -> (usize, usize, usize) {
         let pool = self.pool.lock().unwrap();
-        (pool.lanes.len(), pool.lanes.iter().filter(|l| l.family == 4).count(),
-         pool.lanes.iter().filter(|l| l.family == 6).count())
+        (pool.lanes.len(), pool.families[0].len(), pool.families[1].len())
     }
 
     async fn send(&self, data: Bytes) -> Result<()> {

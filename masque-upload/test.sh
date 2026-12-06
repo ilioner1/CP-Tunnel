@@ -40,7 +40,7 @@ python3 "$core/gateway.py" gateway --bind 127.0.0.1 --port 18443 --origin-port 1
 printf '162.159.199.230\n2606:4700:103::1\n' > peers
 { echo '#!/usr/bin/env python3'; cat "$core/mock.py"; } >mock
 chmod +x mock
-"$bin" client --url wss://localhost:18443/bond --ca-file gw.pem --aether-bin "$PWD/mock" --aether-state "$PWD/state" --endpoints peers --socks-port 8880 --listen-ip 127.0.0.2 --probe-rate 50 --max-paths 500 >relay.log 2>&1 & pids+=("$!")
+"$bin" client --url wss://localhost:18443/bond --ca-file gw.pem --aether-bin "$PWD/mock" --aether-state "$PWD/state" --endpoints peers --socks-port 8880 --listen-ip 127.0.0.2 --probe-rate 50 --max-paths 500 >relay.log 2>&1 & relay=$!; pids+=("$relay")
 for i in {1..100}; do grep -q 'active=2' relay.log && break; sleep .2; done
 grep 'active=2' relay.log || { cat gw.log relay.log; exit 1; }
 SSL_CERT_FILE="$PWD/cert.pem" xray run -c client.json >client.log 2>&1 & client=$!; pids+=("$client")
@@ -50,6 +50,17 @@ for i in {1..15}; do
 done
 cmp payload received || { cat client.log origin.log relay.log gw.log; exit 1; }
 expected=$(sha256sum payload | cut -d ' ' -f1)
-actual=$(curl -fsS --noproxy '' --proxy socks5h://127.0.0.1:10808 --max-time 25 \
-  -T payload http://127.0.0.1:18080/upload)
-[[ $actual == "$expected" ]]
+curl -fsS --noproxy '' --proxy socks5h://127.0.0.1:10808 --max-time 25 --limit-rate 1M \
+  -T payload http://127.0.0.1:18080/upload >digest &
+upload=$!; pids+=("$upload")
+sleep 1
+kill -0 "$upload"
+pkill -TERM -P "$relay" -f -- '--ip v4'
+for i in {1..40}; do
+  [[ $(grep -c '^Path online 162.159.199.230 ' relay.log) -ge 2 ]] && break
+  sleep .1
+done
+[[ $(grep -c '^Path online 162.159.199.230 ' relay.log) -ge 2 ]] ||
+  { cat relay.log gw.log; exit 1; }
+wait "$upload" || { cat client.log origin.log relay.log gw.log; exit 1; }
+[[ $(cat digest) == "$expected" ]]

@@ -17,7 +17,7 @@ jobs:
           bash -n masque-upload/update-iran.sh
           cargo test --manifest-path masque-upload/Cargo.toml
           cargo build --release --manifest-path masque-upload/Cargo.toml
-      - name: Verify split upload and download with a mocked MASQUE transport
+      - name: Verify split traffic and path recovery with a mocked MASQUE transport
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install 'websockets==15.0.1'
@@ -56,7 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=masque-upload-offline-v2
+          tag=masque-upload-offline-v3
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             exit 0
           fi
@@ -68,5 +68,5 @@ jobs:
           )
           gh release create "$tag" "$RUNNER_TEMP/masque-upload-linux-amd64.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "MASQUE upload offline installer v2 (Linux AMD64)" \
-            --notes "Public offline installation package for CP-Tunnel MASQUE upload. Includes the previous Aether Bond upload scheduler and an Iran-only updater."
+            --title "MASQUE upload offline installer v3 (Linux AMD64)" \
+            --notes "Public offline installation package for CP-Tunnel MASQUE upload. Bounds stalled writes and refills lost paths promptly. Includes an Iran-only updater."

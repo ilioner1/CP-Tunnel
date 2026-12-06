@@ -34,6 +34,11 @@ use uuid::Uuid;
 
 use bond::{Lane, Session, CHUNK, HEADER};
 
+const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
+const PEER_REFRESH: Duration = Duration::from_secs(5);
+const REFILL_INTERVAL: Duration = Duration::from_millis(200);
+const PROBE_COOLDOWN: Duration = Duration::from_secs(2);
+
 #[derive(Parser)]
 struct Cli {
     #[command(subcommand)]
@@ -183,7 +188,9 @@ async fn aether_socks(port: u16, host: &str, target_port: u16) -> Result<TcpStre
 async fn dial(runtime: &Runtime, peer: IpAddr) -> Result<(TcpStream, Option<Child>)> {
     let args = &runtime.args;
     let Some(binary) = &args.aether_bin else {
-        return Ok((TcpStream::connect((peer, runtime.port)).await?, None));
+        let socket = timeout(Duration::from_secs(10), TcpStream::connect((peer, runtime.port)))
+            .await.context("Timed out connecting to the gateway")??;
+        return Ok((socket, None));
     };
     if !public_peer(peer) { bail!("A WARP peer must be a public address"); }
     let mode = args.aether_mode;
@@ -272,7 +279,8 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
     ).await??;
     expect_text(&mut ws, "ready").await?;
     let start = Instant::now();
-    ws.send(Message::Ping(Bytes::from_static(b"bond"))).await?;
+    timeout(WRITE_TIMEOUT, ws.send(Message::Ping(Bytes::from_static(b"bond"))))
+        .await.context("Timed out sending handshake ping")??;
     timeout(Duration::from_secs(5), async {
         while let Some(message) = ws.next().await {
             if matches!(message?, Message::Pong(data) if data.as_ref() == b"bond") {
@@ -287,7 +295,8 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
     {
         let _selection = runtime.select.lock().await;
         if runtime.session.counts().0 >= usize::from(runtime.args.max_paths) { return Ok(()); }
-        ws.send(Message::Text("join".into())).await?;
+        timeout(WRITE_TIMEOUT, ws.send(Message::Text("join".into())))
+            .await.context("Timed out joining the gateway")??;
         expect_text(&mut ws, "joined").await?;
         runtime.session.add(lane.clone());
     }
@@ -300,7 +309,8 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
     let (mut writer, mut reader) = ws.split();
     let writes = async {
         while let Some(write) = rx.recv().await {
-            writer.send(write.message).await?;
+            timeout(WRITE_TIMEOUT, writer.send(write.message))
+                .await.context("Bond path write timed out")??;
             let _ = write.done.send(());
         }
         Ok::<_, anyhow::Error>(())
@@ -314,8 +324,7 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
                 message = reader.next() => match message {
                     Some(Ok(Message::Binary(data))) => runtime.session.receive(data)?,
                     Some(Ok(Message::Ping(_))) => {
-                        // Reading queues Tungstenite's pong. A flush is requested on the same writer.
-                        // Tungstenite also flushes the pending pong when the reader is next polled.
+                        // Tungstenite queues a pong and flushes it on the next reader poll.
                     }
                     Some(Ok(Message::Pong(data))) => {
                         if ping.as_ref().is_some_and(|(expected, _)| *expected == data) {
@@ -330,7 +339,8 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
                 _ = tokio::time::sleep_until(deadline) => {
                     if ping.is_some() { bail!("Bond keepalive timed out"); }
                     let data = Bytes::copy_from_slice(&Uuid::new_v4().as_bytes()[..4]);
-                    timeout(Duration::from_secs(6), lane.send(Message::Ping(data.clone()), true)).await??;
+                    timeout(WRITE_TIMEOUT, lane.send(Message::Ping(data.clone()), true))
+                        .await.context("Bond keepalive write timed out")??;
                     ping = Some((data, tokio::time::Instant::now() + Duration::from_secs(6)));
                 }
             }
@@ -383,34 +393,72 @@ async fn candidates(runtime: &Runtime) -> Result<Vec<IpAddr>> {
 async fn discover(runtime: Arc<Runtime>) {
     let slots = Arc::new(tokio::sync::Semaphore::new(50));
     let mut probes: HashMap<IpAddr, JoinHandle<()>> = HashMap::new();
+    let mut last_probe: HashMap<IpAddr, Instant> = HashMap::new();
+    let mut addresses = Vec::new();
+    let mut cursor = 0;
+    let mut refresh = Instant::now();
+    let max_paths = usize::from(runtime.args.max_paths);
+    let probe_interval = Duration::from_secs_f64(1.0 / f64::from(runtime.args.probe_rate));
+
     loop {
-        match candidates(&runtime).await {
-            Ok(addresses) => {
-                let current: HashSet<_> = addresses.iter().copied().collect();
-                probes.retain(|ip, probe| {
-                    if !current.contains(ip) { probe.abort(); return false; }
-                    !probe.is_finished()
-                });
-                for peer in addresses {
-                    probes.retain(|_, probe| !probe.is_finished());
-                    if probes.len() < usize::from(runtime.args.max_paths) + 50 && !probes.contains_key(&peer) {
-                        let Ok(checking) = slots.clone().try_acquire_owned() else {
-                            sleep(Duration::from_secs_f64(1.0 / f64::from(runtime.args.probe_rate))).await;
-                            continue;
-                        };
-                        let runtime = runtime.clone();
-                        probes.insert(peer, tokio::spawn(async move {
-                            if let Err(error) = connect_lane(&runtime, peer, checking).await {
-                                eprintln!("Path check failed {peer}: {error:#}");
-                            }
-                        }));
-                    }
-                    sleep(Duration::from_secs_f64(1.0 / f64::from(runtime.args.probe_rate))).await;
+        let now = Instant::now();
+        if now >= refresh {
+            refresh = now + PEER_REFRESH;
+            match candidates(&runtime).await {
+                Ok(updated) => {
+                    let current: HashSet<_> = updated.iter().copied().collect();
+                    probes.retain(|ip, probe| {
+                        if !current.contains(ip) {
+                            probe.abort();
+                            return false;
+                        }
+                        !probe.is_finished()
+                    });
+                    last_probe.retain(|ip, _| current.contains(ip));
+                    addresses = updated;
                 }
+                Err(error) => eprintln!("Endpoint list unavailable: {error:#}"),
             }
-            Err(error) => eprintln!("Endpoint list unavailable: {error:#}"),
         }
-        sleep(Duration::from_secs(5)).await;
+
+        if runtime.session.counts().0 >= max_paths {
+            sleep(REFILL_INTERVAL).await;
+            continue;
+        }
+        let Ok(checking) = slots.clone().try_acquire_owned() else {
+            sleep(probe_interval).await;
+            continue;
+        };
+        probes.retain(|_, probe| !probe.is_finished());
+
+        // Skipping online peers costs no probe interval. Rotate across the list
+        // so failed peers near the beginning cannot starve the remaining peers.
+        let now = Instant::now();
+        let next = (0..addresses.len()).find_map(|_| {
+            let index = cursor % addresses.len();
+            cursor = index + 1;
+            let peer = addresses[index];
+            if probes.contains_key(&peer) ||
+                last_probe.get(&peer).is_some_and(|last| now.duration_since(*last) < PROBE_COOLDOWN)
+            {
+                return None;
+            }
+            Some(peer)
+        });
+        let Some(peer) = next else {
+            drop(checking);
+            sleep(REFILL_INTERVAL).await;
+            continue;
+        };
+
+        last_probe.insert(peer, now);
+        let runtime = runtime.clone();
+        probes.insert(peer, tokio::spawn(async move {
+            if let Err(error) = connect_lane(&runtime, peer, checking).await {
+                eprintln!("Path check failed {peer}: {error:#}");
+            }
+        }));
+        sleep(probe_interval).await;
     }
 }
 
