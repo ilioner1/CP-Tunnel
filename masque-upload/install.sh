@@ -20,8 +20,11 @@ if [[ $role == outside ]]; then
     test -z "$(ss -Hltn 'sport = :18443')" || { echo 'TCP 18443 is occupied'; exit 1; }
   fi
   command -v openssl >/dev/null
-  python3 -m venv "$app/venv"
-  "$app/venv/bin/pip" install 'websockets==15.0.1'
+  (
+    umask 022
+    python3 -m venv "$app/venv"
+    "$app/venv/bin/pip" install 'websockets==15.0.1'
+  )
   install -m 644 gateway.py aether_transport.py "$app/"
   [[ -s "$cfg/token" ]] || openssl rand -hex 32 > "$cfg/token"
   cat > /etc/systemd/system/ily-masque-gateway.service <<EOF
@@ -113,3 +116,4 @@ if ! timeout 45 bash -c '
 fi
 trap - EXIT
 echo 'MASQUE upload relay is ready.'
+
