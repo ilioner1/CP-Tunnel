@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build and verify scripts
         run: |
-          bash -n masque-upload/install.sh masque-upload/test.sh
+          bash -n masque-upload/install.sh
+          bash -n masque-upload/test.sh
           cargo test --manifest-path masque-upload/Cargo.toml
           cargo build --release --manifest-path masque-upload/Cargo.toml
       - name: Verify split upload and download with a mocked MASQUE transport

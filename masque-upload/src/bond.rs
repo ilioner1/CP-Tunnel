@@ -64,11 +64,14 @@ impl Lane {
         4 * CHUNK - self.queue.available_permits()
     }
 
-    pub async fn send(&self, message: Message) -> Result<()> {
+    pub async fn send(&self, message: Message, wait_for_write: bool) -> Result<()> {
         let permit = self.queue.clone().acquire_many_owned(message.len().max(64) as u32).await?;
         let (done, delivered) = tokio::sync::oneshot::channel();
         self.tx.send(Write { message, done, _queued: permit }).map_err(|_| anyhow::anyhow!("Lane closed"))?;
-        delivered.await.context("Lane closed before sending")
+        if wait_for_write {
+            delivered.await.context("Lane closed before sending")?;
+        }
+        Ok(())
     }
 }
 
@@ -206,9 +209,11 @@ impl Session {
         let deadline = tokio::time::Instant::now() + GRACE;
         loop {
             let ready = self.ready.notified();
-            let lane = self.pool.lock().unwrap().select(data[0] == DATA);
+            let is_payload = data[0] == DATA;
+            let lane = self.pool.lock().unwrap().select(is_payload);
             if let Some(lane) = lane {
-                if lane.send(Message::Binary(data.clone())).await.is_ok() { return Ok(()); }
+                // DATA stays in the retransmission window until acknowledged by the peer.
+                if lane.send(Message::Binary(data.clone()), !is_payload).await.is_ok() { return Ok(()); }
                 self.remove(&lane);
                 lane.close.notify_one();
             } else {

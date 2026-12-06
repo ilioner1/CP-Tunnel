@@ -215,7 +215,7 @@ async fn dial(runtime: &Runtime, peer: IpAddr) -> Result<(TcpStream, Option<Chil
         Warp::Wireguard => { command.arg("--wg"); }
         Warp::Masque => {
             let transport = match args.aether_transport { Transport::H2 => "--h2", Transport::H3 => "--h3" };
-            command.args(["--masque", transport, "--noize", "firewall"]);
+              command.args(["--masque", transport]);
         }
     }
     let mut child = command
@@ -330,7 +330,7 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
                 _ = tokio::time::sleep_until(deadline) => {
                     if ping.is_some() { bail!("Bond keepalive timed out"); }
                     let data = Bytes::copy_from_slice(&Uuid::new_v4().as_bytes()[..4]);
-                    timeout(Duration::from_secs(6), lane.send(Message::Ping(data.clone()))).await??;
+                    timeout(Duration::from_secs(6), lane.send(Message::Ping(data.clone()), true)).await??;
                     ping = Some((data, tokio::time::Instant::now() + Duration::from_secs(6)));
                 }
             }
