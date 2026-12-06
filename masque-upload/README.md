@@ -20,14 +20,54 @@ sudo bash masque-upload/install.sh outside
 sudo cat /etc/ily-masque-upload/token
 ```
 
+From the extracted Actions package, use `sudo bash install.sh outside` instead.
+
 Allow TCP 18443 from the MASQUE egress in the host and provider firewalls.
 Keep outside TCP 18880 reachable by clients and Iran TCP 8880 reachable by clients.
 The gateway uses the Let's Encrypt certificate for l.carmrkt.ir. Restart
 ily-masque-gateway.service after renewing that certificate.
 
-On Iran, use a current Cargo toolchain, build essentials, OpenSSL development
-headers, a trusted existing Linux Aether binary, and a private file containing
-one authorized IPv4 or IPv6 peer per line:
+## نصب روی ایران با باینری آماده
+
+در [GitHub Actions](https://github.com/ilioner1/CP-Tunnel/actions/workflows/masque-upload.yml)
+آخرین اجرای موفق شاخهٔ `masque-upload` را باز کنید و فایل
+`masque-upload-linux-amd64.zip` را بگیرید. فایل ZIP را به `/root` روی سرور
+ایران منتقل کنید. بسته روی Ubuntu 24.04 x86_64 ساخته می‌شود و نصب آن روی
+سرور ایران به Cargo یا دسترسی به GitHub و crates.io نیاز ندارد.
+
+پیش‌نیازها روی ایران شامل Bash، systemd، OpenSSL، گواهی‌های ریشهٔ سیستم،
+`unzip`، سرویس فعال `ily-split-upload.service`، باینری معتبر Aether در
+`/root/aether` و فهرست خصوصی IPهای مجاز در `/root/masque-peers.txt` هستند.
+در فهرست، هر IPv4 یا IPv6 را در یک خط قرار دهید.
+
+```bash
+sudo bash <<'BASH'
+set -e
+work=$(mktemp -d /root/masque-install.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+unzip -q /root/masque-upload-linux-amd64.zip -d "$work"
+cd "$work"
+sha256sum -c SHA256SUMS
+bash install.sh iran /root/masque-peers.txt /root/aether </dev/tty
+BASH
+```
+
+وقتی نصاب توکن خواست، توکن خصوصی گیت‌وی خارج را در همان ترمینال وارد کنید.
+پیام `MASQUE upload relay is ready.` یعنی تست TLS از مسیر رلهٔ ایران موفق
+بوده. در صورت خطای تست، نصاب مسیر قبلی را برمی‌گرداند.
+
+برای دیدن وضعیت سرویس و پورت ایران اجرا کنید:
+
+```bash
+sudo systemctl is-active ily-split-upload.service
+sudo ss -ltnp 'sport = :8880'
+```
+
+## Build from source
+
+When running from a source checkout on Iran, use a current Cargo toolchain,
+build essentials, OpenSSL development headers, a trusted Linux Aether binary,
+and the private list of authorized peers:
 
 ```sh
 sudo apt-get install -y build-essential pkg-config libssl-dev

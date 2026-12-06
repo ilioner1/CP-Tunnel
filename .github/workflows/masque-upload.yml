@@ -24,7 +24,18 @@ jobs:
           unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP/bin/xray"
           PATH="$RUNNER_TEMP/venv/bin:$RUNNER_TEMP/bin:$PATH" bash masque-upload/test.sh masque-upload/target/release/aether-bond-rust
+      - name: Prepare Linux AMD64 installation package
+        run: |
+          package="$RUNNER_TEMP/masque-upload-linux-amd64"
+          mkdir -p "$package"
+          cp masque-upload/{install.sh,README.md,gateway.py,aether_transport.py} "$package/"
+          cp masque-upload/target/release/aether-bond-rust "$package/"
+          cd "$package"
+          sha256sum aether-bond-rust install.sh README.md gateway.py aether_transport.py > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          ./aether-bond-rust --help >/dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: masque-upload-linux-amd64
-          path: masque-upload/target/release/aether-bond-rust
+          path: ${{ runner.temp }}/masque-upload-linux-amd64/
+          if-no-files-found: error

@@ -73,8 +73,15 @@ if [[ -e "$dropin" ]]; then
   echo "An MASQUE override already exists: $dropin"
   exit 1
 fi
-cargo build --release --manifest-path Cargo.toml
-install -m 755 target/release/aether-bond-rust "$app/relay"
+relay=./aether-bond-rust
+if [[ -f "$relay" ]]; then
+  sha256sum -c SHA256SUMS
+else
+  [[ -f Cargo.toml ]] || { echo 'Packaged relay is missing. Extract the full Actions ZIP.' >&2; exit 1; }
+  cargo build --release --manifest-path Cargo.toml
+  relay=target/release/aether-bond-rust
+fi
+install -m 755 "$relay" "$app/relay"
 install -m 755 "$3" "$app/aether"
 install -m 644 "$2" "$app/peers"
 read -rsp 'Paste the private gateway token: ' token
@@ -116,4 +123,3 @@ if ! timeout 45 bash -c '
 fi
 trap - EXIT
 echo 'MASQUE upload relay is ready.'
-
