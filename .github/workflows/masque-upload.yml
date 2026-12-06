@@ -1,0 +1,29 @@
+name: MASQUE upload backhaul
+on:
+  push:
+    branches: [masque-upload]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify scripts
+        run: |
+          bash -n masque-upload/install.sh masque-upload/test.sh
+          cargo test --manifest-path masque-upload/Cargo.toml
+          cargo build --release --manifest-path masque-upload/Cargo.toml
+      - name: Verify split upload and download with a mocked MASQUE transport
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install 'websockets==15.0.1'
+          curl -fsSL --retry 3 https://github.com/XTLS/Xray-core/releases/download/v25.12.8/Xray-linux-64.zip -o "$RUNNER_TEMP/xray.zip"
+          unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/xray"
+          PATH="$RUNNER_TEMP/venv/bin:$RUNNER_TEMP/bin:$PATH" bash masque-upload/test.sh masque-upload/target/release/aether-bond-rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: masque-upload-linux-amd64
+          path: masque-upload/target/release/aether-bond-rust
