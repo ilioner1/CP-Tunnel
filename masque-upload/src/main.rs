@@ -35,6 +35,9 @@ use uuid::Uuid;
 use bond::{Lane, Session, CHUNK, HEADER};
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(6);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(8);
+// 96-byte Ping + Pong and WebSocket headers cost ~1.08 GB/day at 500 paths.
+const KEEPALIVE_PAYLOAD: usize = 96;
 const PEER_REFRESH: Duration = Duration::from_secs(5);
 const REFILL_INTERVAL: Duration = Duration::from_millis(200);
 const PROBE_COOLDOWN: Duration = Duration::from_secs(2);
@@ -316,7 +319,9 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
         Ok::<_, anyhow::Error>(())
     };
     let reads = async {
-        let mut next = tokio::time::Instant::now() + Duration::from_secs(10);
+        // Spread the first heartbeat out when many paths connect together.
+        let jitter_ms = u64::from(Uuid::new_v4().as_bytes()[0]) * 20;
+        let mut next = tokio::time::Instant::now() + Duration::from_millis(1_000 + jitter_ms);
         let mut ping: Option<(Bytes, tokio::time::Instant)> = None;
         loop {
             let deadline = ping.as_ref().map_or(next, |(_, deadline)| *deadline);
@@ -329,7 +334,6 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
                     Some(Ok(Message::Pong(data))) => {
                         if ping.as_ref().is_some_and(|(expected, _)| *expected == data) {
                             ping = None;
-                            next = tokio::time::Instant::now() + Duration::from_secs(10);
                         }
                     }
                     Some(Ok(Message::Close(_))) | None => return Ok(()),
@@ -338,7 +342,13 @@ async fn connect_lane(runtime: &Runtime, peer: IpAddr, checking: tokio::sync::Ow
                 },
                 _ = tokio::time::sleep_until(deadline) => {
                     if ping.is_some() { bail!("Bond keepalive timed out"); }
-                    let data = Bytes::copy_from_slice(&Uuid::new_v4().as_bytes()[..4]);
+                    // A padded control frame exercises the existing TLS/MASQUE path without
+                    // opening an origin stream or competing for the Bond data window.
+                    let mut payload = [0; KEEPALIVE_PAYLOAD];
+                    let nonce = Uuid::new_v4();
+                    payload[..nonce.as_bytes().len()].copy_from_slice(nonce.as_bytes());
+                    let data = Bytes::copy_from_slice(&payload);
+                    next = tokio::time::Instant::now() + KEEPALIVE_INTERVAL;
                     timeout(WRITE_TIMEOUT, lane.send(Message::Ping(data.clone()), true))
                         .await.context("Bond keepalive write timed out")??;
                     ping = Some((data, tokio::time::Instant::now() + Duration::from_secs(6)));

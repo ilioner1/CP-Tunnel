@@ -36,13 +36,24 @@ pids+=("$!")
 xray run -c origin.json >origin.log 2>&1 & pids+=("$!")
 export BOND_TOKEN=integration_test_12345678901234567890123456
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' -keyout gw.key -out gw.pem 2>/dev/null
-python3 "$core/gateway.py" gateway --bind 127.0.0.1 --port 18443 --origin-port 18880 --cert gw.pem --key gw.key --max-paths 500 >gw.log 2>&1 & pids+=("$!")
+PYTHONPATH="$core${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import logging, runpy, sys
+logging.basicConfig(level=logging.DEBUG)
+runpy.run_path(sys.argv.pop(1), run_name="__main__")' "$core/gateway.py" gateway --bind 127.0.0.1 --port 18443 --origin-port 18880 --cert gw.pem --key gw.key --max-paths 500 >gw.log 2>&1 & pids+=("$!")
 printf '162.159.199.230\n2606:4700:103::1\n' > peers
 { echo '#!/usr/bin/env python3'; cat "$core/mock.py"; } >mock
 chmod +x mock
 "$bin" client --url wss://localhost:18443/bond --ca-file gw.pem --aether-bin "$PWD/mock" --aether-state "$PWD/state" --endpoints peers --socks-port 8880 --listen-ip 127.0.0.2 --probe-rate 50 --max-paths 500 >relay.log 2>&1 & relay=$!; pids+=("$relay")
 for i in {1..100}; do grep -q 'active=2' relay.log && break; sleep .2; done
 grep 'active=2' relay.log || { cat gw.log relay.log; exit 1; }
+# Before the Xray client starts, both open paths must exchange padded keepalives.
+for i in {1..40}; do
+  [[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 2 &&
+     $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 2 ]] && break
+  sleep .2
+done
+[[ $(grep -c '< PING .*96 bytes\]' gw.log) -ge 2 &&
+   $(grep -c '> PONG .*96 bytes\]' gw.log) -ge 2 ]] ||
+  { cat gw.log relay.log; exit 1; }
 SSL_CERT_FILE="$PWD/cert.pem" xray run -c client.json >client.log 2>&1 & client=$!; pids+=("$client")
 for i in {1..15}; do
   if curl -fsS --noproxy '' --proxy socks5h://127.0.0.1:10808 --max-time 5 http://127.0.0.1:18080/payload -o received && cmp payload received; then break; fi
