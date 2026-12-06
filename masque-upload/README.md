@@ -29,9 +29,7 @@ ily-masque-gateway.service after renewing that certificate.
 
 ## نصب روی ایران با باینری آماده
 
-در [GitHub Actions](https://github.com/ilioner1/CP-Tunnel/actions/workflows/masque-upload.yml)
-آخرین اجرای موفق شاخهٔ `masque-upload` را باز کنید و فایل
-`masque-upload-linux-amd64.zip` را بگیرید. فایل ZIP را به `/root` روی سرور
+[فایل ZIP نصب آفلاین برای Linux AMD64](https://github.com/ilioner1/CP-Tunnel/releases/download/masque-upload-offline-v1/masque-upload-linux-amd64.zip) را بگیرید. فایل ZIP را به `/root` روی سرور
 ایران منتقل کنید. بسته روی Ubuntu 24.04 x86_64 ساخته می‌شود و نصب آن روی
 سرور ایران به Cargo یا دسترسی به GitHub و crates.io نیاز ندارد.
 
