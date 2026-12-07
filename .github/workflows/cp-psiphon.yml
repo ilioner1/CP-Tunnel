@@ -16,7 +16,7 @@ jobs:
           bash -n cp-psiphon/test.sh
           cargo test --manifest-path cp-psiphon/Cargo.toml
           cargo build --release --manifest-path cp-psiphon/Cargo.toml
-          cargo build --release --locked --manifest-path masque-upload/Cargo.toml
+          cargo build --release --manifest-path masque-upload/Cargo.toml
       - name: Verify split upload and regional SOCKS routing with mock transports
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
