@@ -1,0 +1,45 @@
+name: CP Psiphon split
+on:
+  push:
+    branches: [cp-psiphon-split]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Rust manager and CP relay
+        run: |
+          bash -n cp-psiphon/install.sh
+          bash -n cp-psiphon/test.sh
+          cargo test --manifest-path cp-psiphon/Cargo.toml
+          cargo build --release --manifest-path cp-psiphon/Cargo.toml
+          cargo build --release --locked --manifest-path masque-upload/Cargo.toml
+      - name: Verify split upload and regional SOCKS routing with mock transports
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install 'websockets==15.0.1'
+          curl -fsSL --retry 3 https://github.com/XTLS/Xray-core/releases/download/v25.12.8/Xray-linux-64.zip -o "$RUNNER_TEMP/xray.zip"
+          unzip -q "$RUNNER_TEMP/xray.zip" xray -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/xray"
+          PATH="$RUNNER_TEMP/venv/bin:$RUNNER_TEMP/bin:$PATH" bash cp-psiphon/test.sh cp-psiphon/target/release/cp-psiphon masque-upload/target/release/aether-bond-rust
+      - name: Publish Linux AMD64 release
+        if: github.repository == 'ilioner1/CP-Tunnel'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=cp-psiphon-split-v0.1.0
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          package="$RUNNER_TEMP/package"
+          install -d "$package"
+          cp cp-psiphon/{install.sh,README.md} cp-psiphon/target/release/cp-psiphon "$package"
+          (
+            cd "$package"
+            sha256sum cp-psiphon install.sh README.md > SHA256SUMS
+            zip -q "$RUNNER_TEMP/cp-psiphon-linux-amd64.zip" cp-psiphon install.sh README.md SHA256SUMS
+          )
+          gh release create "$tag" "$RUNNER_TEMP/cp-psiphon-linux-amd64.zip" \
+            --target "$GITHUB_SHA" --latest=false --title "CP Psiphon Split v0.1.0" \
+            --notes "Rust profile manager and installer for split CP-Tunnel upload/download with Psiphon country exits."
