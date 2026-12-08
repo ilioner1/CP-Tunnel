@@ -32,6 +32,30 @@ enum Family {
     V6,
 }
 
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Transport {
+    Auto,
+    H3,
+    H2,
+}
+
+impl Transport {
+    fn initial(self) -> &'static str {
+        match self {
+            Self::Auto | Self::H3 => "--h3",
+            Self::H2 => "--h2",
+        }
+    }
+
+    fn next(self, current: &'static str) -> &'static str {
+        match (self, current) {
+            (Self::Auto, "--h3") => "--h2",
+            (Self::Auto, _) => "--h3",
+            _ => current,
+        }
+    }
+}
+
 #[derive(Debug, Parser)]
 #[command(
     version,
@@ -49,6 +73,8 @@ struct Args {
     aether: PathBuf,
     #[arg(long, default_value = "xray")]
     xray: PathBuf,
+    #[arg(long, default_value = "sing-box")]
+    sing_box: PathBuf,
     #[arg(long, default_value = "/var/lib/cp-masque")]
     state: PathBuf,
     #[arg(long, default_value = "127.0.0.1:10990")]
@@ -65,6 +91,9 @@ struct Args {
     paths: u8,
     #[arg(long, value_enum, default_value = "auto")]
     family: Family,
+    /// Try H3 first and switch to H2 if it stays unavailable.
+    #[arg(long, value_enum, default_value = "auto")]
+    transport: Transport,
     #[arg(long, default_value = "https://example.com/")]
     check_url: Url,
     /// Parse the input and report peer counts without dialing.
@@ -126,13 +155,93 @@ fn supported(outbound: &Value) -> bool {
     )
 }
 
+fn parse_vless(source: &str) -> Result<Value> {
+    let url = Url::parse(source).map_err(|_| anyhow!("invalid VLESS URI"))?;
+    let host = url
+        .host_str()
+        .context("missing VLESS host")?
+        .trim_matches(['[', ']']);
+    let id = url.username();
+    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("invalid VLESS UUID");
+    }
+    for (key, value) in url.query_pairs() {
+        if !matches!(
+            (key.as_ref(), value.as_ref()),
+            ("type", "tcp" | "raw") | ("security" | "encryption" | "headerType", "none")
+        ) {
+            bail!("this VLESS URI needs an Xray JSON export");
+        }
+    }
+    let port = url
+        .port()
+        .filter(|p| *p > 0)
+        .context("missing VLESS port")?;
+    Ok(json!({"protocol":"vless", "settings":{"vnext":[{
+        "address":host, "port":port, "users":[{"id":id,"encryption":"none"}]
+    }]}, "streamSettings":{"network":"tcp", "security":"none"}}))
+}
+
+fn parse_hysteria(source: &str) -> Result<Value> {
+    let url = Url::parse(source)
+        .map_err(|_| anyhow!("invalid Hysteria2 URI or unsupported port range"))?;
+    let host = url
+        .host_str()
+        .context("missing Hysteria2 host")?
+        .trim_matches(['[', ']']);
+    let auth = match url.password() {
+        Some(password) => format!("{}:{password}", url.username()),
+        None => url.username().to_owned(),
+    };
+    let password = percent_decode_str(&auth)
+        .decode_utf8()
+        .context("invalid Hysteria2 password")?;
+    let port = url.port().unwrap_or(443);
+    if password.is_empty() || port == 0 || !matches!(url.path(), "" | "/") {
+        bail!("invalid Hysteria2 password, port, or path");
+    }
+    let mut sni = host.to_owned();
+    let mut insecure = false;
+    let mut obfs = None;
+    let mut obfs_password = None;
+    for (key, value) in url.query_pairs() {
+        match (key.as_ref(), value.as_ref()) {
+            ("sni", _) if !value.is_empty() => sni = value.into_owned(),
+            ("insecure", "1") => insecure = true,
+            ("insecure", "0") => insecure = false,
+            ("obfs", "salamander") => obfs = Some("salamander"),
+            ("obfs-password", _) if !value.is_empty() => obfs_password = Some(value.into_owned()),
+            _ => bail!("unsupported Hysteria2 URI option: {key}"),
+        }
+    }
+    let mut output = json!({"type":"hysteria2", "server":host, "server_port":port,
+                              "password":password, "network":"tcp",
+                              "tls":{"enabled":true,"server_name":sni,"insecure":insecure}});
+    match (obfs, obfs_password) {
+        (Some(kind), Some(password)) => output["obfs"] = json!({"type":kind, "password":password}),
+        (None, None) => {}
+        _ => bail!("Hysteria2 Salamander requires both obfs and obfs-password"),
+    }
+    Ok(output)
+}
+
 fn load_outbound(content: &str, tag: Option<&str>) -> Result<Value> {
     let content = content.trim();
     if let Some(link) = content.strip_prefix("ss://") {
         return parse_ss(link);
     }
-    let doc: Value = serde_json::from_str(content)
-        .map_err(|error| anyhow!("expected Xray JSON or ss:// (JSON line {})", error.line()))?;
+    if content.starts_with("vless://") {
+        return parse_vless(content);
+    }
+    if content.starts_with("hysteria2://") || content.starts_with("hy2://") {
+        return parse_hysteria(content);
+    }
+    let doc: Value = serde_json::from_str(content).map_err(|error| {
+        anyhow!(
+            "expected Xray JSON or a supported share link (JSON line {})",
+            error.line()
+        )
+    })?;
     let outbound = if let Some(items) = doc["outbounds"].as_array() {
         let mut candidates = items.iter().filter(|item| {
             supported(item) && tag.is_none_or(|tag| item["tag"].as_str() == Some(tag))
@@ -282,6 +391,32 @@ fn render(outbound: &Value, lanes: &[Lane], auth: Option<(&str, &str)>) -> Value
            "outbounds":outbounds, "routing":{"rules":rules}})
 }
 
+fn render_hysteria(outbound: &Value, lanes: &[Lane], auth: Option<(&str, &str)>) -> Value {
+    let mut inbounds = Vec::new();
+    let mut outbounds = vec![json!({"tag":"reject", "type":"block"})];
+    let mut rules = Vec::new();
+    for (index, lane) in lanes.iter().enumerate() {
+        let ingress = format!("socks-{index}");
+        let target = format!("hy2-{index}");
+        let carrier = format!("aether-{index}");
+        let mut inbound =
+            json!({"tag":ingress, "type":"socks", "listen":"127.0.0.1", "listen_port":lane.xray});
+        if let Some((username, password)) = auth {
+            inbound["users"] = json!([{"username":username, "password":password}]);
+        }
+        inbounds.push(inbound);
+        let mut proxy = outbound.clone();
+        proxy["tag"] = json!(target);
+        proxy["detour"] = json!(carrier);
+        outbounds.push(proxy);
+        outbounds.push(json!({"tag":carrier,"type":"socks","server":"127.0.0.1",
+                              "server_port":lane.aether,"version":"5"}));
+        rules.push(json!({"inbound":[ingress],"action":"route","outbound":target}));
+    }
+    json!({"log":{"level":"warn"},"inbounds":inbounds,"outbounds":outbounds,
+           "route":{"rules":rules,"final":"reject"}})
+}
+
 fn directory(path: &Path) -> Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -290,7 +425,7 @@ fn directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn start_aether(args: &Args, lane: Lane, state: &Path) -> Result<Child> {
+fn start_aether(args: &Args, lane: Lane, state: &Path, transport: &str) -> Result<Child> {
     let log = OpenOptions::new()
         .create(true)
         .write(true)
@@ -309,7 +444,7 @@ fn start_aether(args: &Args, lane: Lane, state: &Path) -> Result<Child> {
         }
     }
     command
-        .args(["--masque", "--h3", "--peer"])
+        .args(["--masque", transport, "--peer"])
         .arg(SocketAddr::new(lane.addr, args.peer_port).to_string())
         .arg("--ip")
         .arg(if lane.addr.is_ipv6() { "v6" } else { "v4" })
@@ -381,8 +516,10 @@ async fn monitor(
     let auth = auth
         .as_deref()
         .map(|(user, password)| (user.as_str(), password.as_str()));
+    let mut transport = args.transport.initial();
     loop {
-        let mut child = start_aether(&args, lane, &state)?;
+        eprintln!("{} trying MASQUE {}", lane.addr, &transport[2..]);
+        let mut child = start_aether(&args, lane, &state, transport)?;
         let mut last = false;
         let mut last_success = Instant::now();
         loop {
@@ -395,16 +532,17 @@ async fn monitor(
             };
             if result != last {
                 eprintln!(
-                    "{} {}",
+                    "{} {} ({})",
                     lane.addr,
-                    if result { "ready" } else { "unavailable" }
+                    if result { "ready" } else { "unavailable" },
+                    &transport[2..]
                 );
                 ready.send_replace(result);
                 last = result;
             }
             if result {
                 last_success = Instant::now();
-            } else if last_success.elapsed() >= Duration::from_secs(60) {
+            } else if last_success.elapsed() >= Duration::from_secs(40) {
                 eprintln!(
                     "{} restarting Aether after consecutive failed checks",
                     lane.addr
@@ -422,6 +560,7 @@ async fn monitor(
             }
         }
         ready.send_replace(false);
+        transport = args.transport.next(transport);
         sleep(Duration::from_secs(4)).await;
     }
 }
@@ -505,11 +644,13 @@ async fn run(args: Args) -> Result<()> {
         .write(true)
         .mode(0o600)
         .open(&config)?;
-    let settings = render(
-        &outbound,
-        &lanes,
-        auth.as_deref().map(|(u, p)| (u.as_str(), p.as_str())),
-    );
+    let hysteria = outbound["type"] == "hysteria2";
+    let local_auth = auth.as_deref().map(|(u, p)| (u.as_str(), p.as_str()));
+    let settings = if hysteria {
+        render_hysteria(&outbound, &lanes, local_auth)
+    } else {
+        render(&outbound, &lanes, local_auth)
+    };
     serde_json::to_writer(file, &settings)?;
     let aether = args
         .aether
@@ -520,19 +661,27 @@ async fn run(args: Args) -> Result<()> {
         aether,
         ..args
     });
-    let mut xray_test = Command::new(&args.xray);
-    let status = xray_test
-        .args(["run", "-test", "-config"])
+    let (core_binary, check_args, run_args): (&Path, &[&str], &[&str]) = if hysteria {
+        (&args.sing_box, &["check", "-c"], &["run", "-c"])
+    } else {
+        (
+            &args.xray,
+            &["run", "-test", "-config"],
+            &["run", "-config"],
+        )
+    };
+    let status = Command::new(core_binary)
+        .args(check_args)
         .arg(&config)
         .kill_on_drop(true)
         .status()
         .await
-        .context("could not run Xray")?;
+        .with_context(|| format!("could not run {}", core_binary.display()))?;
     if !status.success() {
-        bail!("Xray rejected the configuration");
+        bail!("{} rejected the configuration", core_binary.display());
     }
-    let mut core = Command::new(&args.xray)
-        .args(["run", "-config"])
+    let mut core = Command::new(core_binary)
+        .args(run_args)
         .arg(&config)
         .kill_on_drop(true)
         .spawn()?;
@@ -555,7 +704,7 @@ async fn run(args: Args) -> Result<()> {
         tokio::select! {
             _ = terminate.recv() => break,
             _ = interrupt.recv() => break,
-            status = core.wait() => bail!("Xray exited: {}", status?),
+            status = core.wait() => bail!("{} exited: {}", core_binary.display(), status?),
             monitor = monitors.join_next() => {
                 if let Some(result) = monitor {
                     result??;
@@ -590,6 +739,24 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn share_links_preserve_transport_and_use_the_configured_carrier() {
+        let plain = load_outbound("vless://00000000-0000-4000-8000-000000000001@origin.example:443?encryption=none&security=none&type=tcp", None).unwrap();
+        assert_eq!(plain["settings"]["vnext"][0]["address"], "origin.example");
+        let tunnel = load_outbound("hy2://user:p%40ss@[2001:db8::2]:443?sni=origin.example&obfs=salamander&obfs-password=secret", None).unwrap();
+        assert_eq!(tunnel["password"], "user:p@ss");
+        let lane = Lane {
+            addr: "162.159.198.1".parse().unwrap(),
+            aether: 10001,
+            xray: 10002,
+        };
+        let result = render_hysteria(&tunnel, &[lane], None);
+        assert_eq!(result["outbounds"][1]["detour"], "aether-0");
+        assert_eq!(result["route"]["final"], "reject");
+        assert_eq!(Transport::Auto.next("--h3"), "--h2");
+        assert_eq!(Transport::H3.next("--h3"), "--h3");
+    }
 
     #[test]
     fn shadowsocks_and_export_keep_protocol_credentials() {

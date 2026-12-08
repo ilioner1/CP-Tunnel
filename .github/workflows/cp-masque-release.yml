@@ -1,14 +1,14 @@
 name: CP MASQUE Rust release
 on:
   push:
-    branches: [cp-masque-rust-v0.1.0]
+    branches: [cp-masque-rust-v0.2.0]
     paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
 
 permissions:
   contents: write
 
 concurrency:
-  group: cp-masque-v0.1.0
+  group: cp-masque-v0.2.0
   cancel-in-progress: false
 
 jobs:
@@ -26,13 +26,25 @@ jobs:
           cargo +stable build --release --locked
           strip target/release/cp-masque
           target/release/cp-masque --version
-          tar -czf cp-masque-linux-amd64.tar.gz -C target/release cp-masque
+          tar -czf cp-masque-linux-amd64.tar.gz -C target/release cp-masque -C "$PWD" install.sh peers README.md
           sha256sum cp-masque-linux-amd64.tar.gz > SHA256SUMS
+      - name: Check standalone and Hysteria2 startup
+        run: |
+          bash -n install.sh
+          work=$(mktemp -d)
+          curl -fsSL --retry 2 https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-linux-amd64.tar.gz -o "$work/sing-box.tar.gz"
+          printf '%s  %s\n' 4b4dc09818bebaeb88c14e7e499984f0f77361e962ce19b20037703d6b307608 "$work/sing-box.tar.gz" | sha256sum -c -
+          tar -xzf "$work/sing-box.tar.gz" -C "$work" --strip-components=1 sing-box-1.12.10-linux-amd64/sing-box
+          printf '%s\n' 'hy2://test@127.0.0.1:50443?sni=localhost' > "$work/profile"
+          status=0
+          timeout 4 target/release/cp-masque "$work/profile" --peers peers --paths 1 --family 4 \
+            --aether /bin/true --sing-box "$work/sing-box" --state "$work/state" --listen 127.0.0.1:11990 || status=$?
+          test "$status" = 124
       - name: Publish tagged release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create cp-masque-v0.1.0 \
+          gh release create cp-masque-v0.2.0 \
             cp-masque-linux-amd64.tar.gz SHA256SUMS \
-            --target "$GITHUB_SHA" --title "CP MASQUE v0.1.0" \
-            --notes "Rust SOCKS5 adapter for existing Aether MASQUE peers and Xray outbounds. See cp-masque/README.md for requirements and setup."
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.0" \
+            --notes "Standalone Rust SOCKS5 with Aether MASQUE, Xray and Hysteria2 via sing-box. See cp-masque/README.md for requirements and setup."

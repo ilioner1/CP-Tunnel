@@ -1,68 +1,48 @@
-# CP MASQUE
+# CP MASQUE Standalone
 
-رابط Rust برای اجرای یک outbound از Xray روی موتور Aether MASQUE موجود. به‌طور پیش‌فرض تا سه IP از هر خانواده را هم‌زمان از فایل peers می‌آزماید. هر مسیر با یک درخواست HTTPS از داخل هر دو پراکسی سنجیده می‌شود. اتصال‌های تازه بین مسیرهای IPv6 سالم توزیع می‌شوند و وقتی هیچ IPv6 سالمی باقی نماند، از IPv4 سالم استفاده می‌شود. برای یک جریان TCP، یک مسیر انتخاب می‌شود. در نبود مسیر سالم، درخواست به‌صورت مستقیم ارسال نمی‌شود.
+نسخهٔ Rust برای راه‌اندازی SOCKS5 روی یک سرور لینوکس amd64 با systemd. نصاب باینری‌های رسمی و پین‌شدهٔ Aether، Xray و sing-box را می‌گیرد، هششان را بررسی می‌کند و یک سرویس مستقل می‌سازد. لیست اولیهٔ IPهای Cloudflare WARP داخل بسته است. Aether روی همین سرور state و هویت خودش را ایجاد می‌کند.
 
-## پیش‌نیازها
-
-- Ubuntu 22.04 یا جدیدتر روی x86-64 برای بستهٔ Linux amd64
-- Aether موجود با پشتیبانی `--masque --h3` و فایل IPهای MASQUE مجاز برای همین سرویس
-- Xray روی PATH یا مسیر باینری با گزینهٔ `--xray` و curl
-- فایل `ss://` ساده یا یک outbound در JSON هستهٔ Xray. خروجی کامل Xray با `--tag` هم پذیرفته می‌شود.
-- Shadowsocks، VLESS، VMess، Trojan، SOCKS و HTTP با حامل TCP. برای PattN خروجی Xray JSON را انتخاب کنید. بکاپ کامل کلاینت، زنجیره‌های از پیش ساخته‌شده، پلاگین‌های Shadowsocks در URI و پروفایل‌های دارای مسیر دانلود جدا پشتیبانی نمی‌شوند.
-
-این برنامه TCP CONNECT روی SOCKS5 ارائه می‌کند. UDP/443 مربوط به مسیر Aether تا peer است. تنظیمات ورودی، توکن‌های موجود، فایل peers و باینری‌های Aether و Xray در انتشار قرار ندارند.
-
-## نصب
-
-روی سرور ایران:
+## نصب روی سرور ایران
 
 ```bash
-base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.1.0
+base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.0
+work=$(mktemp -d)
+cd "$work" &&
 curl -fLO "$base/cp-masque-linux-amd64.tar.gz" &&
 curl -fLO "$base/SHA256SUMS" &&
 sha256sum -c SHA256SUMS &&
 tar -xzf cp-masque-linux-amd64.tar.gz &&
-sudo install -m 0755 cp-masque /usr/local/bin/cp-masque
+sudo bash install.sh
 ```
 
-فایل کانفیگ را با دسترسی ۶۰۰ روی سرور قرار دهید. این مثال فرض می‌کند باینری و لیست Aether در `/opt/ily-masque-upload` موجودند.
+در اولین نصب، لینک را وقتی نصاب درخواست کرد پیست کنید. حروف روی صفحه نمایش داده نمی‌شوند. نصاب به‌صورت پیش‌فرض روی `127.0.0.1:10990` گوش می‌دهد. برای تغییر پروفایل یا وارد کردن JSON، فایل ورودی را با دسترسی خصوصی ذخیره کنید و `sudo bash install.sh /path/to/profile` را اجرا کنید. فایل `/etc/cp-masque-standalone/profile` اطلاعات ورود کانفیگ را دارد.
+
+### کانفیگ‌های قابل استفاده
+
+- لینک سادهٔ `vless://` با TCP و `security=none`، یا لینک سادهٔ `ss://` بدون پلاگین.
+- خروجی JSON هستهٔ Xray برای VLESS، VMess، Shadowsocks، Trojan، SOCKS و HTTP با حامل TCP. برای PattN خروجی Xray JSON بگیرید. برای فایل چندخروجی، یک outbound موردنظر را به عنوان JSON جداگانه بدهید.
+- لینک `hysteria2://` یا `hy2://` با یک پورت و TLS. گزینه‌های SNI، `insecure` و Salamander پشتیبانی می‌شوند. Hysteria2 با sing-box اجرا و UDP آن از SOCKS داخلی Aether عبور می‌کند. Port hopping و گزینه‌های ناشناخته در لینک در این نسخه پذیرفته نمی‌شوند.
+
+IPv6 سالم اولویت دارد. وقتی هیچ IPv6 سالمی در دسترس نباشد مسیر IPv4 سالم استفاده می‌شود. هر peer اول با H3 روی UDP آزمایش می‌شود و اگر مسیر آماده نشود، H2 روی TCP هم آزمایش می‌شود. هر اتصال SOCKS5 ورودی از یکی از مسیرهای سالم عبور می‌کند. خروجی پنل TCP CONNECT است. برای فعال کردن فقط یکی از حامل‌ها، نصاب را با `sudo CP_MASQUE_TRANSPORT=h2 bash install.sh` یا `sudo CP_MASQUE_TRANSPORT=h3 bash install.sh` اجرا کنید.
+
+## تست و اوتباند سنایی
 
 ```bash
-sudo cp-masque /root/outbound.json --validate
-sudo cp-masque /root/outbound.json
-```
-
-در اولین اجرا، منتظر پیام `ready` بمانید. برای IPv6 اجباری `--family 6` را اضافه کنید. اگر مسیر باینری یا peers فرق دارد، `--aether` و `--peers` را تنظیم کنید. وضعیت و لاگ هر مسیر با مجوز خصوصی در `/var/lib/cp-masque` ذخیره می‌شود.
-
-```bash
+journalctl -u cp-masque-standalone.service -f
 curl --noproxy '' --proxy socks5h://127.0.0.1:10990 --max-time 15 https://example.com/
 ```
 
-## تنظیم outbound در پنل سنایی
-
-وقتی Xray پنل روی همان میزبان و همان فضای شبکه اجرا می‌شود، پروتکل `socks`، آدرس `127.0.0.1`، پورت `10990` و احراز هویت خاموش است. JSON outbound:
-
-```json
-{
-  "tag": "cp-masque",
-  "protocol": "socks",
-  "settings": {
-    "servers": [{"address": "127.0.0.1", "port": 10990}]
-  }
-}
-```
-
-در Routing پنل، ترافیک اینباند موردنظر را به تگ `cp-masque` هدایت کنید.
-
-اگر پنل روی میزبان دیگری است، از مسیر خصوصی استفاده کنید. نمونهٔ فوروارد SSH که روی میزبان پنل اجرا می‌شود:
+بعد از `ready` در لاگ، در پنل روی همین میزبان و فضای شبکه، پروتکل `socks`، آدرس `127.0.0.1` و پورت `10990` را بگذارید. احراز هویت روی سوکت محلی خاموش است. اگر پنل روی میزبان دیگری است، این فوروارد را روی سرور پنل اجرا کنید:
 
 ```bash
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:10990:127.0.0.1:10990 USER@IRAN_HOST
 ```
 
-اگر Xray پنل در کانتینر است، آدرس و پورت را از داخل فضای شبکهٔ همان کانتینر قابل دسترس کنید. برای اتصال مستقیم روی یک شبکهٔ خصوصی، آدرس خصوصی را با `--listen PRIVATE_IP:10990` و نام کاربری و فایل رمز را با `--username` و `--password-file` تنظیم کنید. همان اطلاعات را در outbound پنل بگذارید. SOCKS5 به خودی خود اتصال بین پنل و سرور ایران را رمز نمی‌کند.
+اگر Xray پنل داخل کانتینر است، فوروارد باید از فضای شبکهٔ همان Xray قابل دسترسی باشد. اگر پورت میزبان قبلاً استفاده می‌شود، `CP_MASQUE_SOCKS_PORT` را هنگام اجرای نصاب تنظیم کنید.
 
-## ساخت از سورس
+## وابستگی‌ها
+
+نصاب به Aether از [CluvexStudio](https://github.com/CluvexStudio/Aether/releases/tag/v2.3.0)، [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v25.12.8) و [sing-box](https://github.com/SagerNet/sing-box/releases/tag/v1.12.10) نیاز دارد و مستقیماً از انتشارهای رسمی دریافتشان می‌کند. برای نصب بدون دانلود روی سرور، آرشیوهای رسمی را قبلاً در یک پوشه قرار دهید و مسیر آن را با `sudo CP_MASQUE_CACHE_DIR=/path/to/archives bash install.sh` بدهید. فایل peers موجود را می‌توان در `/etc/cp-masque-standalone/peers` تغییر داد.
 
 ```bash
 cargo test --locked
