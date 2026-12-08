@@ -1,14 +1,14 @@
 name: CP MASQUE Rust release
 on:
   push:
-    branches: [cp-masque-rust-v0.2.2]
+    branches: [cp-masque-rust-v0.2.3]
     paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
 
 permissions:
   contents: write
 
 concurrency:
-  group: cp-masque-v0.2.2
+  group: cp-masque-v0.2.3
   cancel-in-progress: false
 
 jobs:
@@ -32,6 +32,16 @@ jobs:
         run: |
           bash -n install.sh
           work=$(mktemp -d)
+          app=$PWD/target/release
+          etc=$work
+          unit=cp-masque-standalone.service
+          profile=$work/profile
+          port=11990
+          transport=auto
+          sed -n '/^cat > .*<<UNIT$/,/^UNIT$/p' install.sh > "$work/render-unit.sh"
+          source "$work/render-unit.sh"
+          grep -F '${CREDENTIALS_DIRECTORY}/profile --peers ${CREDENTIALS_DIRECTORY}/peers' "$work/$unit"
+          systemd-analyze verify "$work/$unit"
           curl -fsSL --retry 2 https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-linux-amd64.tar.gz -o "$work/sing-box.tar.gz"
           printf '%s  %s\n' 4b4dc09818bebaeb88c14e7e499984f0f77361e962ce19b20037703d6b307608 "$work/sing-box.tar.gz" | sha256sum -c -
           tar -xzf "$work/sing-box.tar.gz" -C "$work" --strip-components=1 sing-box-1.12.10-linux-amd64/sing-box
@@ -44,7 +54,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create cp-masque-v0.2.2 \
+          gh release create cp-masque-v0.2.3 \
             cp-masque-linux-amd64.tar.gz SHA256SUMS \
-            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.2" \
-            --notes "Accepts explicit TLS in Hysteria2 share links and verifies it together with ALPN, SNI and Salamander. See cp-masque/README.md for requirements and setup."
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.3" \
+            --notes "Fixes service startup on systemd versions without the credential-directory specifier. See cp-masque/README.md for requirements and setup."

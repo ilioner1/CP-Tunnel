@@ -92,7 +92,7 @@ UMask=0077
 LoadCredential=profile:$profile
 LoadCredential=peers:$etc/peers
 Environment=XRAY_LOCATION_ASSET=$app
-ExecStart=$app/cp-masque %d/profile --peers %d/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport
+ExecStart=$app/cp-masque \${CREDENTIALS_DIRECTORY}/profile --peers \${CREDENTIALS_DIRECTORY}/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=yes

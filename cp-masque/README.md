@@ -5,7 +5,7 @@
 ## نصب روی سرور ایران
 
 ```bash
-base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.2
+base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.3
 work=$(mktemp -d)
 cd "$work" &&
 curl -fLO "$base/cp-masque-linux-amd64.tar.gz" &&
