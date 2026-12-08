@@ -1,0 +1,38 @@
+name: CP MASQUE Rust release
+on:
+  push:
+    branches: [cp-masque-rust-v0.1.0]
+    paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cp-masque-v0.1.0
+  cancel-in-progress: false
+
+jobs:
+  linux-amd64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: cp-masque
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: cargo +stable test --locked
+      - name: Package Linux amd64
+        run: |
+          cargo +stable build --release --locked
+          strip target/release/cp-masque
+          target/release/cp-masque --version
+          tar -czf cp-masque-linux-amd64.tar.gz -C target/release cp-masque
+          sha256sum cp-masque-linux-amd64.tar.gz > SHA256SUMS
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create cp-masque-v0.1.0 \
+            cp-masque-linux-amd64.tar.gz SHA256SUMS \
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.1.0" \
+            --notes "Rust SOCKS5 adapter for existing Aether MASQUE peers and Xray outbounds. See cp-masque/README.md for requirements and setup."

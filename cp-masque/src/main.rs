@@ -1,0 +1,647 @@
+use anyhow::{anyhow, bail, Context, Result};
+use base64::{engine::general_purpose, Engine};
+use clap::{Parser, ValueEnum};
+use percent_encoding::percent_decode_str;
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    fs::{self, File, OpenOptions},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener as PortReservation},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{
+    io::copy_bidirectional,
+    net::{TcpListener, TcpStream},
+    process::{Child, Command},
+    signal::unix::{signal, SignalKind},
+    sync::watch,
+    task::JoinSet,
+    time::{sleep, timeout, Instant},
+};
+use url::Url;
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum Family {
+    Auto,
+    #[value(name = "4")]
+    V4,
+    #[value(name = "6")]
+    V6,
+}
+
+#[derive(Debug, Parser)]
+#[command(
+    version,
+    about = "Local SOCKS5 over Xray and existing Aether MASQUE paths"
+)]
+struct Args {
+    /// Xray outbound or full export, or a file containing one ss:// URI.
+    config: PathBuf,
+    #[arg(long)]
+    tag: Option<String>,
+    /// Existing list of Aether peer IPs, one address per line.
+    #[arg(long, default_value = "/opt/ily-masque-upload/peers")]
+    peers: PathBuf,
+    #[arg(long, default_value = "/opt/ily-masque-upload/aether")]
+    aether: PathBuf,
+    #[arg(long, default_value = "xray")]
+    xray: PathBuf,
+    #[arg(long, default_value = "/var/lib/cp-masque")]
+    state: PathBuf,
+    #[arg(long, default_value = "127.0.0.1:10990")]
+    listen: SocketAddr,
+    /// Optional username. Required for a listener outside loopback.
+    #[arg(long, requires = "password_file")]
+    username: Option<String>,
+    #[arg(long, requires = "username")]
+    password_file: Option<PathBuf>,
+    #[arg(long, default_value_t = 443, value_parser = clap::value_parser!(u16).range(1..))]
+    peer_port: u16,
+    /// Maximum concurrent candidate peers per family.
+    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=8))]
+    paths: u8,
+    #[arg(long, value_enum, default_value = "auto")]
+    family: Family,
+    #[arg(long, default_value = "https://example.com/")]
+    check_url: Url,
+    /// Parse the input and report peer counts without dialing.
+    #[arg(long)]
+    validate: bool,
+}
+
+fn decode64(input: &str) -> Result<String> {
+    let bytes = general_purpose::URL_SAFE_NO_PAD
+        .decode(input.trim_end_matches('='))
+        .or_else(|_| general_purpose::STANDARD_NO_PAD.decode(input.trim_end_matches('=')))
+        .context("invalid Shadowsocks base64")?;
+    String::from_utf8(bytes).context("invalid Shadowsocks UTF-8")
+}
+
+fn parse_ss(source: &str) -> Result<Value> {
+    let input = source.split('#').next().unwrap_or_default();
+    let input = if input.contains('@') {
+        input.to_owned()
+    } else {
+        decode64(input)?
+    };
+    let (userinfo, endpoint) = input
+        .rsplit_once('@')
+        .context("missing Shadowsocks endpoint")?;
+    let url = Url::parse(&format!("ss://{endpoint}"))
+        .map_err(|_| anyhow!("invalid Shadowsocks endpoint"))?;
+    if url.query().is_some() || !matches!(url.path(), "" | "/") {
+        bail!("Shadowsocks plugins require an Xray JSON export");
+    }
+    let host = url
+        .host_str()
+        .context("missing Shadowsocks host")?
+        .trim_matches(['[', ']']);
+    let port = url.port().context("missing Shadowsocks port")?;
+    let userinfo = percent_decode_str(userinfo)
+        .decode_utf8()
+        .context("invalid Shadowsocks userinfo")?;
+    let credentials = if userinfo.contains(':') {
+        userinfo.into_owned()
+    } else {
+        decode64(&userinfo)?
+    };
+    let (method, password) = credentials
+        .split_once(':')
+        .context("missing Shadowsocks credentials")?;
+    if method.is_empty() || password.is_empty() || port == 0 {
+        bail!("invalid Shadowsocks method, password, or port");
+    }
+    Ok(json!({"protocol":"shadowsocks", "settings":{"servers":[{
+        "address":host, "port":port, "method":method, "password":password
+    }]}}))
+}
+
+fn supported(outbound: &Value) -> bool {
+    matches!(
+        outbound["protocol"].as_str(),
+        Some("shadowsocks" | "vless" | "vmess" | "trojan" | "socks" | "http")
+    )
+}
+
+fn load_outbound(content: &str, tag: Option<&str>) -> Result<Value> {
+    let content = content.trim();
+    if let Some(link) = content.strip_prefix("ss://") {
+        return parse_ss(link);
+    }
+    let doc: Value = serde_json::from_str(content)
+        .map_err(|error| anyhow!("expected Xray JSON or ss:// (JSON line {})", error.line()))?;
+    let outbound = if let Some(items) = doc["outbounds"].as_array() {
+        let mut candidates = items.iter().filter(|item| {
+            supported(item) && tag.is_none_or(|tag| item["tag"].as_str() == Some(tag))
+        });
+        let first = candidates
+            .next()
+            .context("no matching supported outbound")?;
+        if candidates.next().is_some() {
+            bail!("multiple outbounds match; specify --tag");
+        }
+        first.clone()
+    } else {
+        doc
+    };
+    if !supported(&outbound) {
+        bail!("unsupported outbound protocol; export a standalone Xray outbound");
+    }
+    let stream = &outbound["streamSettings"];
+    let xhttp = if stream["xhttpSettings"].is_null() {
+        &stream["splithttpSettings"]
+    } else {
+        &stream["xhttpSettings"]
+    };
+    let h3 = stream["tlsSettings"]["alpn"]
+        .as_array()
+        .is_some_and(|items| {
+            items
+                .iter()
+                .any(|item| item.as_str().is_some_and(|value| value.starts_with("h3")))
+        });
+    if !outbound["proxySettings"].is_null()
+        || !outbound["sendThrough"].is_null()
+        || !stream["sockopt"].is_null()
+        || !xhttp["downloadSettings"].is_null()
+        || !xhttp["extra"]["downloadSettings"].is_null()
+        || h3
+        || !matches!(
+            stream["network"].as_str().unwrap_or("tcp"),
+            "tcp" | "raw" | "ws" | "grpc" | "httpupgrade" | "xhttp" | "splithttp" | "http" | "h2"
+        )
+    {
+        bail!("use a standalone TCP transport without a separate dialer or download path");
+    }
+    if !stream.is_null() && !stream.is_object() {
+        bail!("streamSettings must be an object");
+    }
+    Ok(outbound)
+}
+
+fn read_peers(content: &str, family: Family, paths: u8) -> Result<Vec<IpAddr>> {
+    let mut seen = HashSet::new();
+    let mut v4 = Vec::new();
+    let mut v6 = Vec::new();
+    for (index, line) in content.lines().enumerate() {
+        let value = line.split('#').next().unwrap_or_default().trim();
+        if value.is_empty() {
+            continue;
+        }
+        let addr: IpAddr = value
+            .parse()
+            .with_context(|| format!("invalid IP on peer list line {}", index + 1))?;
+        let list = match addr {
+            IpAddr::V4(ip)
+                if !ip.is_private()
+                    && !ip.is_loopback()
+                    && !ip.is_multicast()
+                    && !ip.is_link_local()
+                    && !ip.is_broadcast()
+                    && ip.octets()[0] != 0 =>
+            {
+                &mut v4
+            }
+            IpAddr::V6(ip) if (ip.segments()[0] & 0xe000) == 0x2000 => &mut v6,
+            _ => bail!("peer list line {} requires a public unicast IP", index + 1),
+        };
+        if list.len() < usize::from(paths) && seen.insert(addr) {
+            list.push(addr);
+        }
+    }
+    let peers = match family {
+        Family::Auto => [v6, v4].concat(),
+        Family::V4 => v4,
+        Family::V6 => v6,
+    };
+    if peers.is_empty() {
+        bail!("no candidates for the selected IP family");
+    }
+    Ok(peers)
+}
+
+#[derive(Clone, Copy)]
+struct Lane {
+    addr: IpAddr,
+    aether: u16,
+    xray: u16,
+}
+
+fn loopback(port: u16) -> SocketAddr {
+    SocketAddr::from((Ipv4Addr::LOCALHOST, port))
+}
+
+fn assign_ports(peers: Vec<IpAddr>) -> Result<Vec<Lane>> {
+    let mut reservations = Vec::with_capacity(peers.len() * 2);
+    let mut lanes = Vec::with_capacity(peers.len());
+    for addr in peers {
+        let mut reserve = || -> Result<u16> {
+            let listener = PortReservation::bind(loopback(0))?;
+            let port = listener.local_addr()?.port();
+            reservations.push(listener);
+            Ok(port)
+        };
+        lanes.push(Lane {
+            addr,
+            aether: reserve()?,
+            xray: reserve()?,
+        });
+    }
+    Ok(lanes)
+}
+
+fn render(outbound: &Value, lanes: &[Lane], auth: Option<(&str, &str)>) -> Value {
+    let mut inbounds = Vec::new();
+    let mut outbounds = vec![json!({"tag":"reject", "protocol":"blackhole"})];
+    let mut rules = Vec::new();
+    for (index, lane) in lanes.iter().enumerate() {
+        let ingress = format!("socks-{index}");
+        let target = format!("proxy-{index}");
+        let carrier = format!("aether-{index}");
+        let settings = match auth {
+            Some((username, password)) => json!({"udp":false, "auth":"password",
+                                                   "accounts":[{"user":username, "pass":password}]}),
+            None => json!({"udp":false, "auth":"noauth"}),
+        };
+        inbounds.push(
+            json!({"tag":ingress, "listen":"127.0.0.1", "port":lane.xray,
+                             "protocol":"socks", "settings":settings}),
+        );
+        let mut clone = outbound.clone();
+        clone["tag"] = json!(target);
+        clone["streamSettings"]["sockopt"] = json!({"dialerProxy":carrier});
+        outbounds.push(clone);
+        outbounds.push(json!({"tag":carrier, "protocol":"socks",
+                              "settings":{"servers":[{"address":"127.0.0.1", "port":lane.aether}]}}));
+        rules.push(json!({"type":"field", "inboundTag":[ingress], "outboundTag":target}));
+    }
+    json!({"log":{"loglevel":"warning"}, "inbounds":inbounds,
+           "outbounds":outbounds, "routing":{"rules":rules}})
+}
+
+fn directory(path: &Path) -> Result<()> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    Ok(())
+}
+
+fn start_aether(args: &Args, lane: Lane, state: &Path) -> Result<Child> {
+    let log = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(state.join("core.log"))?;
+    let stderr = log.try_clone()?;
+    let mut command = Command::new(&args.aether);
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("AETHER_")
+        {
+            command.env_remove(key);
+        }
+    }
+    command
+        .args(["--masque", "--h3", "--peer"])
+        .arg(SocketAddr::new(lane.addr, args.peer_port).to_string())
+        .arg("--ip")
+        .arg(if lane.addr.is_ipv6() { "v6" } else { "v4" })
+        .arg("--no-quick-reconnect")
+        .arg("--config")
+        .arg(state.join("identity.toml"))
+        .env("AETHER_SOCKS", loopback(lane.aether).to_string())
+        .env("HOME", state)
+        .current_dir(state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log))
+        .stderr(Stdio::from(stderr))
+        .kill_on_drop(true)
+        .spawn()
+        .with_context(|| format!("could not start Aether for {}", lane.addr))
+}
+
+fn curl_config_quote(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+async fn probe(args: &Args, lane: Lane, auth: Option<(&str, &str)>) -> Result<bool> {
+    use tokio::io::AsyncWriteExt;
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--disable",
+        "--config",
+        "-",
+        "--fail",
+        "--silent",
+        "--noproxy",
+        "",
+        "--max-time",
+        "8",
+        "--output",
+        "/dev/null",
+        "--proxy",
+    ])
+    .arg(format!("socks5h://{}", loopback(lane.xray)))
+    .arg(args.check_url.as_str())
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+    let mut child = curl
+        .spawn()
+        .context("could not start curl for the health check")?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Some((username, password)) = auth {
+            let credentials = curl_config_quote(&format!("{username}:{password}"));
+            stdin
+                .write_all(format!("proxy-user = \"{credentials}\"\n").as_bytes())
+                .await?;
+        }
+    }
+    Ok(timeout(Duration::from_secs(10), child.wait())
+        .await
+        .is_ok_and(|status| status.is_ok_and(|status| status.success())))
+}
+
+async fn monitor(
+    args: std::sync::Arc<Args>,
+    lane: Lane,
+    ready: watch::Sender<bool>,
+    auth: Option<std::sync::Arc<(String, String)>>,
+) -> Result<()> {
+    let state = args.state.join(lane.addr.to_string().replace(':', "_"));
+    directory(&state)?;
+    let auth = auth
+        .as_deref()
+        .map(|(user, password)| (user.as_str(), password.as_str()));
+    loop {
+        let mut child = start_aether(&args, lane, &state)?;
+        let mut last = false;
+        let mut last_success = Instant::now();
+        loop {
+            let result = tokio::select! {
+                exit = child.wait() => {
+                    eprintln!("{} Aether exited: {}", lane.addr, exit?);
+                    break;
+                }
+                result = probe(&args, lane, auth) => result?,
+            };
+            if result != last {
+                eprintln!(
+                    "{} {}",
+                    lane.addr,
+                    if result { "ready" } else { "unavailable" }
+                );
+                ready.send_replace(result);
+                last = result;
+            }
+            if result {
+                last_success = Instant::now();
+            } else if last_success.elapsed() >= Duration::from_secs(60) {
+                eprintln!(
+                    "{} restarting Aether after consecutive failed checks",
+                    lane.addr
+                );
+                child.kill().await?;
+                break;
+            }
+            let delay = if result { 10 } else { 4 };
+            tokio::select! {
+                exit = child.wait() => {
+                    eprintln!("{} Aether exited: {}", lane.addr, exit?);
+                    break;
+                }
+                _ = sleep(Duration::from_secs(delay)) => {}
+            }
+        }
+        ready.send_replace(false);
+        sleep(Duration::from_secs(4)).await;
+    }
+}
+
+fn healthy_indices(lanes: &[(Lane, watch::Receiver<bool>)]) -> Vec<usize> {
+    let mut healthy: Vec<_> = lanes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (_, ready))| (*ready.borrow()).then_some(index))
+        .collect();
+    if healthy.iter().any(|index| lanes[*index].0.addr.is_ipv6()) {
+        healthy.retain(|index| lanes[*index].0.addr.is_ipv6());
+    }
+    healthy
+}
+
+async fn connect_lane(mut client: TcpStream, targets: Vec<SocketAddr>) {
+    for target in targets {
+        if let Ok(Ok(mut proxy)) = timeout(Duration::from_secs(2), TcpStream::connect(target)).await
+        {
+            let _ = copy_bidirectional(&mut client, &mut proxy).await;
+            return;
+        }
+    }
+}
+
+fn credentials(args: &Args) -> Result<Option<(String, String)>> {
+    let Some((username, path)) = args.username.as_ref().zip(args.password_file.as_ref()) else {
+        if !args.listen.ip().is_loopback() {
+            bail!("a non-loopback listener requires --username and --password-file");
+        }
+        return Ok(None);
+    };
+    let password = fs::read_to_string(path)?
+        .trim_end_matches(['\r', '\n'])
+        .to_owned();
+    if username.is_empty()
+        || username.contains(':')
+        || password.is_empty()
+        || username.len() > 255
+        || password.len() > 255
+        || username
+            .chars()
+            .chain(password.chars())
+            .any(char::is_control)
+    {
+        bail!("invalid SOCKS credentials");
+    }
+    Ok(Some((username.clone(), password)))
+}
+
+async fn run(args: Args) -> Result<()> {
+    let outbound = load_outbound(&fs::read_to_string(&args.config)?, args.tag.as_deref())?;
+    let peers = read_peers(&fs::read_to_string(&args.peers)?, args.family, args.paths)?;
+    let auth = credentials(&args)?.map(std::sync::Arc::new);
+    if args.validate {
+        let v6 = peers.iter().filter(|peer| peer.is_ipv6()).count();
+        println!("Valid input. IPv6: {v6}. IPv4: {}.", peers.len() - v6);
+        return Ok(());
+    }
+    if !matches!(args.check_url.scheme(), "http" | "https") || args.listen.port() == 0 {
+        bail!("health check requires HTTP(S) and a nonzero listener port");
+    }
+    directory(&args.state)?;
+    let state = args.state.canonicalize()?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(state.join(".lock"))?;
+    fs2::FileExt::try_lock_exclusive(&lock).context("state directory already in use")?;
+    let listener = TcpListener::bind(args.listen)
+        .await
+        .context("could not bind SOCKS5 listener")?;
+    let lanes = assign_ports(peers)?;
+    let temporary = tempfile::tempdir()?;
+    let config = temporary.path().join("xray.json");
+    let file = File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&config)?;
+    let settings = render(
+        &outbound,
+        &lanes,
+        auth.as_deref().map(|(u, p)| (u.as_str(), p.as_str())),
+    );
+    serde_json::to_writer(file, &settings)?;
+    let aether = args
+        .aether
+        .canonicalize()
+        .context("existing Aether binary not found")?;
+    let args = std::sync::Arc::new(Args {
+        state,
+        aether,
+        ..args
+    });
+    let mut xray_test = Command::new(&args.xray);
+    let status = xray_test
+        .args(["run", "-test", "-config"])
+        .arg(&config)
+        .kill_on_drop(true)
+        .status()
+        .await
+        .context("could not run Xray")?;
+    if !status.success() {
+        bail!("Xray rejected the configuration");
+    }
+    let mut core = Command::new(&args.xray)
+        .args(["run", "-config"])
+        .arg(&config)
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut monitors = JoinSet::new();
+    let mut active = Vec::new();
+    for lane in lanes {
+        let (tx, rx) = watch::channel(false);
+        monitors.spawn(monitor(args.clone(), lane, tx, auth.clone()));
+        active.push((lane, rx));
+    }
+    let mut clients = JoinSet::new();
+    let mut cursor = 0usize;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    println!(
+        "SOCKS5 at {}; waiting for healthy MASQUE paths",
+        args.listen
+    );
+    loop {
+        tokio::select! {
+            _ = terminate.recv() => break,
+            _ = interrupt.recv() => break,
+            status = core.wait() => bail!("Xray exited: {}", status?),
+            monitor = monitors.join_next() => {
+                if let Some(result) = monitor {
+                    result??;
+                }
+                bail!("MASQUE lane supervisor stopped");
+            }
+            _ = clients.join_next(), if !clients.is_empty() => {}
+            incoming = listener.accept(), if clients.len() < 1024 => {
+                let (client, _) = incoming?;
+                let mut choices = healthy_indices(&active);
+                if !choices.is_empty() {
+                    let rotation = cursor % choices.len();
+                    choices.rotate_left(rotation);
+                    cursor = cursor.wrapping_add(1);
+                    let targets = choices.into_iter().map(|index| loopback(active[index].0.xray)).collect();
+                    clients.spawn(connect_lane(client, targets));
+                }
+            }
+        }
+    }
+    clients.shutdown().await;
+    monitors.shutdown().await;
+    let _ = core.kill().await;
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<()> {
+    run(Args::parse()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shadowsocks_and_export_keep_protocol_credentials() {
+        let config = load_outbound("ss://YWVzLTI1Ni1nY206cGEvc3M@[2001:db8::2]:443", None).unwrap();
+        assert_eq!(config["settings"]["servers"][0]["password"], "pa/ss");
+        assert_eq!(config["settings"]["servers"][0]["address"], "2001:db8::2");
+        let multi = r#"{"outbounds":[{"protocol":"freedom"},{"protocol":"vless","tag":"a"},
+                                      {"protocol":"vmess","tag":"b"}]}"#;
+        assert!(load_outbound(multi, None).is_err());
+        assert_eq!(
+            load_outbound(multi, Some("b")).unwrap()["protocol"],
+            "vmess"
+        );
+    }
+
+    #[test]
+    fn peer_family_limits_and_preference() {
+        let peers = read_peers(
+            "1.1.1.1\n2606:4700:4700::1111\n1.1.1.1\n8.8.8.8\n",
+            Family::Auto,
+            1,
+        )
+        .unwrap();
+        let lanes = assign_ports(peers).unwrap();
+        let (tx6, rx6) = watch::channel(false);
+        let (_tx4, rx4) = watch::channel(true);
+        let active = [(lanes[0], rx6), (lanes[1], rx4)];
+        assert_eq!(healthy_indices(&active), vec![1]);
+        tx6.send_replace(true);
+        assert_eq!(healthy_indices(&active), vec![0]);
+    }
+
+    #[test]
+    fn routes_use_only_aether_and_reject_unhandled_flows() {
+        let outbound = json!({"protocol":"vless","streamSettings":{"security":"tls"}});
+        let lane = Lane {
+            addr: "1.1.1.1".parse().unwrap(),
+            aether: 10001,
+            xray: 10002,
+        };
+        let config = render(&outbound, &[lane], Some(("user", "password")));
+        assert_eq!(config["outbounds"][0]["protocol"], "blackhole");
+        assert_eq!(
+            config["outbounds"][1]["streamSettings"]["sockopt"]["dialerProxy"],
+            "aether-0"
+        );
+        assert_eq!(config["inbounds"][0]["settings"]["auth"], "password");
+        assert_eq!(config["inbounds"][0]["settings"]["udp"], false);
+        assert!(load_outbound(
+            r#"{"protocol":"vless","streamSettings":{"network":"kcp"}}"#,
+            None
+        )
+        .is_err());
+    }
+}
