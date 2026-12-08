@@ -1,14 +1,14 @@
 name: CP MASQUE Rust release
 on:
   push:
-    branches: [cp-masque-rust-v0.2.3]
+    branches: [cp-masque-rust-v0.2.4]
     paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
 
 permissions:
   contents: write
 
 concurrency:
-  group: cp-masque-v0.2.3
+  group: cp-masque-v0.2.4
   cancel-in-progress: false
 
 jobs:
@@ -47,14 +47,14 @@ jobs:
           tar -xzf "$work/sing-box.tar.gz" -C "$work" --strip-components=1 sing-box-1.12.10-linux-amd64/sing-box
           printf '%s\n' 'hysteria2://test@127.0.0.1:50443?alpn=h3%2Ch2%2Chttp%2F1.1&obfs=salamander&obfs-password=fixture&security=tls&sni=localhost#test' > "$work/profile"
           status=0
-          timeout 4 target/release/cp-masque "$work/profile" --peers peers --paths 1 --family 4 \
+          timeout 4 target/release/cp-masque "$work/profile" --peers peers --paths 1 --family 4 --discover \
             --aether /bin/true --sing-box "$work/sing-box" --state "$work/state" --listen 127.0.0.1:11990 || status=$?
           test "$status" = 124
       - name: Publish tagged release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create cp-masque-v0.2.3 \
+          gh release create cp-masque-v0.2.4 \
             cp-masque-linux-amd64.tar.gz SHA256SUMS \
-            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.3" \
-            --notes "Fixes service startup on systemd versions without the credential-directory specifier. See cp-masque/README.md for requirements and setup."
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.4" \
+            --notes "Uses the Aether build packaged by PattN and adds native discovery alongside fixed peers. See cp-masque/README.md for requirements and setup."

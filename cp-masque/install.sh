@@ -56,8 +56,8 @@ fetch() {
     printf '%s  %s\n' "$hash" "$work/$filename" | sha256sum -c -
 }
 
-fetch 'https://github.com/CluvexStudio/Aether/releases/download/v2.3.0/aether-linux-x86_64-musl.tar.gz' \
-    '11bc70d7d91454c3ae8e8ddcae5340d20f4ddd88a12a8cd4d40e561bac52df53' 'aether-linux-x86_64-musl.tar.gz'
+fetch 'https://github.com/patterniha/Aether/releases/download/v2.4.0/aether-linux-x86_64-musl.tar.gz' \
+    '35d56f3a30976da825c5fc0725eb76817e430182925b194284912bbbec98aa06' 'aether-linux-x86_64-musl.tar.gz'
 fetch 'https://github.com/XTLS/Xray-core/releases/download/v25.12.8/Xray-linux-64.zip' \
     '97f20fed49750c24fc389c2946549ba2a374907e07e9adb2ce75799dd80088d9' 'Xray-linux-64.zip'
 fetch 'https://github.com/SagerNet/sing-box/releases/download/v1.12.10/sing-box-1.12.10-linux-amd64.tar.gz' \
@@ -92,7 +92,7 @@ UMask=0077
 LoadCredential=profile:$profile
 LoadCredential=peers:$etc/peers
 Environment=XRAY_LOCATION_ASSET=$app
-ExecStart=$app/cp-masque \${CREDENTIALS_DIRECTORY}/profile --peers \${CREDENTIALS_DIRECTORY}/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport
+ExecStart=$app/cp-masque \${CREDENTIALS_DIRECTORY}/profile --peers \${CREDENTIALS_DIRECTORY}/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport --paths 4 --discover
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=yes

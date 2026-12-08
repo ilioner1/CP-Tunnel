@@ -94,6 +94,9 @@ struct Args {
     /// Try H3 first and switch to H2 if it stays unavailable.
     #[arg(long, value_enum, default_value = "auto")]
     transport: Transport,
+    /// Also let Aether discover a gateway for each enabled IP family.
+    #[arg(long)]
+    discover: bool,
     #[arg(long, default_value = "https://example.com/")]
     check_url: Url,
     /// Parse the input and report peer counts without dialing.
@@ -350,8 +353,42 @@ fn read_peers(content: &str, family: Family, paths: u8) -> Result<Vec<IpAddr>> {
 }
 
 #[derive(Clone, Copy)]
+enum Peer {
+    Fixed(IpAddr),
+    Discover { ipv6: bool },
+}
+
+impl Peer {
+    fn ipv6(self) -> bool {
+        match self {
+            Self::Fixed(addr) => addr.is_ipv6(),
+            Self::Discover { ipv6 } => ipv6,
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Self::Fixed(addr) => addr.to_string(),
+            Self::Discover { ipv6: true } => "auto-v6".to_owned(),
+            Self::Discover { ipv6: false } => "auto-v4".to_owned(),
+        }
+    }
+}
+
+fn candidates(fixed: Vec<IpAddr>, family: Family, discover: bool) -> Vec<Peer> {
+    let mut peers: Vec<_> = fixed.into_iter().map(Peer::Fixed).collect();
+    if discover && !matches!(family, Family::V4) {
+        peers.push(Peer::Discover { ipv6: true });
+    }
+    if discover && !matches!(family, Family::V6) {
+        peers.push(Peer::Discover { ipv6: false });
+    }
+    peers
+}
+
+#[derive(Clone, Copy)]
 struct Lane {
-    addr: IpAddr,
+    peer: Peer,
     aether: u16,
     xray: u16,
 }
@@ -360,10 +397,10 @@ fn loopback(port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, port))
 }
 
-fn assign_ports(peers: Vec<IpAddr>) -> Result<Vec<Lane>> {
+fn assign_ports(peers: Vec<Peer>) -> Result<Vec<Lane>> {
     let mut reservations = Vec::with_capacity(peers.len() * 2);
     let mut lanes = Vec::with_capacity(peers.len());
-    for addr in peers {
+    for peer in peers {
         let mut reserve = || -> Result<u16> {
             let listener = PortReservation::bind(loopback(0))?;
             let port = listener.local_addr()?.port();
@@ -371,7 +408,7 @@ fn assign_ports(peers: Vec<IpAddr>) -> Result<Vec<Lane>> {
             Ok(port)
         };
         lanes.push(Lane {
-            addr,
+            peer,
             aether: reserve()?,
             xray: reserve()?,
         });
@@ -443,12 +480,16 @@ fn directory(path: &Path) -> Result<()> {
 }
 
 fn start_aether(args: &Args, lane: Lane, state: &Path, transport: &str) -> Result<Child> {
+    let log_path = state.join("core.log");
+    if log_path.is_file() {
+        fs::rename(&log_path, state.join("previous.log"))?;
+    }
     let log = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .mode(0o600)
-        .open(state.join("core.log"))?;
+        .open(log_path)?;
     let stderr = log.try_clone()?;
     let mut command = Command::new(&args.aether);
     for (key, _) in std::env::vars_os() {
@@ -460,12 +501,21 @@ fn start_aether(args: &Args, lane: Lane, state: &Path, transport: &str) -> Resul
             command.env_remove(key);
         }
     }
+    command.args(["--masque", transport]);
+    match lane.peer {
+        Peer::Fixed(addr) => {
+            command
+                .arg("--peer")
+                .arg(SocketAddr::new(addr, args.peer_port).to_string());
+            command.arg("--no-quick-reconnect");
+        }
+        Peer::Discover { .. } => {
+            command.args(["--scan", "balanced", "--quick-reconnect"]);
+        }
+    }
     command
-        .args(["--masque", transport, "--peer"])
-        .arg(SocketAddr::new(lane.addr, args.peer_port).to_string())
         .arg("--ip")
-        .arg(if lane.addr.is_ipv6() { "v6" } else { "v4" })
-        .arg("--no-quick-reconnect")
+        .arg(if lane.peer.ipv6() { "v6" } else { "v4" })
         .arg("--config")
         .arg(state.join("identity.toml"))
         .env("AETHER_SOCKS", loopback(lane.aether).to_string())
@@ -476,7 +526,7 @@ fn start_aether(args: &Args, lane: Lane, state: &Path, transport: &str) -> Resul
         .stderr(Stdio::from(stderr))
         .kill_on_drop(true)
         .spawn()
-        .with_context(|| format!("could not start Aether for {}", lane.addr))
+        .with_context(|| format!("could not start Aether for {}", lane.peer.label()))
 }
 
 fn curl_config_quote(value: &str) -> String {
@@ -528,21 +578,27 @@ async fn monitor(
     ready: watch::Sender<bool>,
     auth: Option<std::sync::Arc<(String, String)>>,
 ) -> Result<()> {
-    let state = args.state.join(lane.addr.to_string().replace(':', "_"));
+    let label = lane.peer.label();
+    let state = args.state.join(label.replace(':', "_"));
+    let timeout_secs = if matches!(lane.peer, Peer::Discover { .. }) {
+        95
+    } else {
+        40
+    };
     directory(&state)?;
     let auth = auth
         .as_deref()
         .map(|(user, password)| (user.as_str(), password.as_str()));
     let mut transport = args.transport.initial();
     loop {
-        eprintln!("{} trying MASQUE {}", lane.addr, &transport[2..]);
+        eprintln!("{label} trying MASQUE {}", &transport[2..]);
         let mut child = start_aether(&args, lane, &state, transport)?;
         let mut last = false;
         let mut last_success = Instant::now();
         loop {
             let result = tokio::select! {
                 exit = child.wait() => {
-                    eprintln!("{} Aether exited: {}", lane.addr, exit?);
+                    eprintln!("{label} Aether exited: {}", exit?);
                     break;
                 }
                 result = probe(&args, lane, auth) => result?,
@@ -550,7 +606,7 @@ async fn monitor(
             if result != last {
                 eprintln!(
                     "{} {} ({})",
-                    lane.addr,
+                    label,
                     if result { "ready" } else { "unavailable" },
                     &transport[2..]
                 );
@@ -559,10 +615,10 @@ async fn monitor(
             }
             if result {
                 last_success = Instant::now();
-            } else if last_success.elapsed() >= Duration::from_secs(40) {
+            } else if last_success.elapsed() >= Duration::from_secs(timeout_secs) {
                 eprintln!(
                     "{} restarting Aether after consecutive failed checks",
-                    lane.addr
+                    label
                 );
                 child.kill().await?;
                 break;
@@ -570,7 +626,7 @@ async fn monitor(
             let delay = if result { 10 } else { 4 };
             tokio::select! {
                 exit = child.wait() => {
-                    eprintln!("{} Aether exited: {}", lane.addr, exit?);
+                    eprintln!("{label} Aether exited: {}", exit?);
                     break;
                 }
                 _ = sleep(Duration::from_secs(delay)) => {}
@@ -588,8 +644,14 @@ fn healthy_indices(lanes: &[(Lane, watch::Receiver<bool>)]) -> Vec<usize> {
         .enumerate()
         .filter_map(|(index, (_, ready))| (*ready.borrow()).then_some(index))
         .collect();
-    if healthy.iter().any(|index| lanes[*index].0.addr.is_ipv6()) {
-        healthy.retain(|index| lanes[*index].0.addr.is_ipv6());
+    if healthy.iter().any(|index| lanes[*index].0.peer.ipv6()) {
+        healthy.retain(|index| lanes[*index].0.peer.ipv6());
+    }
+    if healthy
+        .iter()
+        .any(|index| matches!(lanes[*index].0.peer, Peer::Fixed(_)))
+    {
+        healthy.retain(|index| matches!(lanes[*index].0.peer, Peer::Fixed(_)));
     }
     healthy
 }
@@ -653,7 +715,7 @@ async fn run(args: Args) -> Result<()> {
     let listener = TcpListener::bind(args.listen)
         .await
         .context("could not bind SOCKS5 listener")?;
-    let lanes = assign_ports(peers)?;
+    let lanes = assign_ports(candidates(peers, args.family, args.discover))?;
     let temporary = tempfile::tempdir()?;
     let config = temporary.path().join("xray.json");
     let file = File::options()
@@ -770,7 +832,7 @@ mod tests {
         assert!(load_outbound("hy2://test@origin.example:443?security=none", None).is_err());
         assert!(load_outbound("hy2://test@origin.example:443?alpn=", None).is_err());
         let lane = Lane {
-            addr: "162.159.198.1".parse().unwrap(),
+            peer: Peer::Fixed("162.159.198.1".parse().unwrap()),
             aether: 10001,
             xray: 10002,
         };
@@ -803,11 +865,14 @@ mod tests {
             1,
         )
         .unwrap();
-        let lanes = assign_ports(peers).unwrap();
+        let lanes = assign_ports(candidates(peers, Family::Auto, true)).unwrap();
         let (tx6, rx6) = watch::channel(false);
         let (_tx4, rx4) = watch::channel(true);
-        let active = [(lanes[0], rx6), (lanes[1], rx4)];
+        let (auto6, rx_auto6) = watch::channel(false);
+        let active = [(lanes[0], rx6), (lanes[1], rx4), (lanes[2], rx_auto6)];
         assert_eq!(healthy_indices(&active), vec![1]);
+        auto6.send_replace(true);
+        assert_eq!(healthy_indices(&active), vec![2]);
         tx6.send_replace(true);
         assert_eq!(healthy_indices(&active), vec![0]);
     }
@@ -816,7 +881,7 @@ mod tests {
     fn routes_use_only_aether_and_reject_unhandled_flows() {
         let outbound = json!({"protocol":"vless","streamSettings":{"security":"tls"}});
         let lane = Lane {
-            addr: "1.1.1.1".parse().unwrap(),
+            peer: Peer::Fixed("1.1.1.1".parse().unwrap()),
             aether: 10001,
             xray: 10002,
         };

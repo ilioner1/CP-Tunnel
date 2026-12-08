@@ -5,7 +5,7 @@
 ## نصب روی سرور ایران
 
 ```bash
-base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.3
+base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.4
 work=$(mktemp -d)
 cd "$work" &&
 curl -fLO "$base/cp-masque-linux-amd64.tar.gz" &&
@@ -25,6 +25,8 @@ sudo bash install.sh
 
 IPv6 سالم اولویت دارد. وقتی هیچ IPv6 سالمی در دسترس نباشد مسیر IPv4 سالم استفاده می‌شود. هر peer اول با H3 روی UDP آزمایش می‌شود و اگر مسیر آماده نشود، H2 روی TCP هم آزمایش می‌شود. هر اتصال SOCKS5 ورودی از یکی از مسیرهای سالم عبور می‌کند. خروجی پنل TCP CONNECT است. برای فعال کردن فقط یکی از حامل‌ها، نصاب را با `sudo CP_MASQUE_TRANSPORT=h2 bash install.sh` یا `sudo CP_MASQUE_TRANSPORT=h3 bash install.sh` اجرا کنید.
 
+نصب پیش‌فرض در هر خانواده تا چهار نشانی ثابت را به‌علاوهٔ یک مسیر با انتخاب خودکار Aether آزمایش می‌کند. مسیر خودکار با برچسب `auto-v4` یا `auto-v6` در لاگ سرویس دیده می‌شود. مقصد VLESS فقط پس از موفقیت مسیر MASQUE قابل دسترسی است. فایل‌های `core.log` و `previous.log` در پوشهٔ هر مسیر وضعیت اجرای فعلی و اجرای قبلی Aether را نشان می‌دهند. نصب دوباره پروفایل و لیست peerهای ذخیره‌شده را نگه می‌دارد.
+
 ## تست و اوتباند سنایی
 
 ```bash
@@ -42,7 +44,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:10990:127.0.0.1:10990 USER@IRAN_
 
 ## وابستگی‌ها
 
-نصاب به Aether از [CluvexStudio](https://github.com/CluvexStudio/Aether/releases/tag/v2.3.0)، [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v25.12.8) و [sing-box](https://github.com/SagerNet/sing-box/releases/tag/v1.12.10) نیاز دارد و مستقیماً از انتشارهای رسمی دریافتشان می‌کند. برای نصب بدون دانلود روی سرور، آرشیوهای رسمی را قبلاً در یک پوشه قرار دهید و مسیر آن را با `sudo CP_MASQUE_CACHE_DIR=/path/to/archives bash install.sh` بدهید. فایل peers موجود را می‌توان در `/etc/cp-masque-standalone/peers` تغییر داد.
+نصاب به Aether از [نسخهٔ Aether بسته‌بندی‌شده در PattN](https://github.com/patterniha/Aether/releases/tag/v2.4.0)، [Xray-core](https://github.com/XTLS/Xray-core/releases/tag/v25.12.8) و [sing-box](https://github.com/SagerNet/sing-box/releases/tag/v1.12.10) نیاز دارد و مستقیماً از انتشارهای رسمی دریافتشان می‌کند. برای نصب بدون دانلود روی سرور، آرشیوهای رسمی را قبلاً در یک پوشه قرار دهید و مسیر آن را با `sudo CP_MASQUE_CACHE_DIR=/path/to/archives bash install.sh` بدهید. فایل peers موجود را می‌توان در `/etc/cp-masque-standalone/peers` تغییر داد.
 
 ```bash
 cargo test --locked
