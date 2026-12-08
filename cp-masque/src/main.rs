@@ -208,6 +208,8 @@ fn parse_hysteria(source: &str) -> Result<Value> {
     for (key, value) in url.query_pairs() {
         match (key.as_ref(), value.as_ref()) {
             ("sni", _) if !value.is_empty() => sni = value.into_owned(),
+            // Hysteria2 always enables TLS; some exporters make it explicit.
+            ("security", "tls") => {}
             ("insecure", "1") => insecure = true,
             ("insecure", "0") => insecure = false,
             ("alpn", _) => {
@@ -759,9 +761,13 @@ mod tests {
     fn share_links_preserve_transport_and_use_the_configured_carrier() {
         let plain = load_outbound("vless://00000000-0000-4000-8000-000000000001@origin.example:443?encryption=none&security=none&type=tcp", None).unwrap();
         assert_eq!(plain["settings"]["vnext"][0]["address"], "origin.example");
-        let tunnel = load_outbound("hy2://user:p%40ss@[2001:db8::2]:443?sni=origin.example&alpn=h3%2Chysteria&obfs=salamander&obfs-password=secret", None).unwrap();
+        let tunnel = load_outbound("hysteria2://user:p%40ss@[2001:db8::2]:443?alpn=h3%2Ch2%2Chttp%2F1.1&obfs=salamander&obfs-password=fixture&security=tls&sni=origin.example#test", None).unwrap();
         assert_eq!(tunnel["password"], "user:p@ss");
-        assert_eq!(tunnel["tls"]["alpn"], json!(["h3", "hysteria"]));
+        assert_eq!(tunnel["tls"]["alpn"], json!(["h3", "h2", "http/1.1"]));
+        assert_eq!(tunnel["tls"]["enabled"], true);
+        assert_eq!(tunnel["tls"]["server_name"], "origin.example");
+        assert_eq!(tunnel["obfs"]["type"], "salamander");
+        assert!(load_outbound("hy2://test@origin.example:443?security=none", None).is_err());
         assert!(load_outbound("hy2://test@origin.example:443?alpn=", None).is_err());
         let lane = Lane {
             addr: "162.159.198.1".parse().unwrap(),

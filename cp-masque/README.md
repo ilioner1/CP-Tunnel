@@ -5,7 +5,7 @@
 ## نصب روی سرور ایران
 
 ```bash
-base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.1
+base=https://github.com/ilioner1/CP-Tunnel/releases/download/cp-masque-v0.2.2
 work=$(mktemp -d)
 cd "$work" &&
 curl -fLO "$base/cp-masque-linux-amd64.tar.gz" &&
@@ -21,7 +21,7 @@ sudo bash install.sh
 
 - لینک سادهٔ `vless://` با TCP و `security=none`، یا لینک سادهٔ `ss://` بدون پلاگین.
 - خروجی JSON هستهٔ Xray برای VLESS، VMess، Shadowsocks، Trojan، SOCKS و HTTP با حامل TCP. برای PattN خروجی Xray JSON بگیرید. برای فایل چندخروجی، یک outbound موردنظر را به عنوان JSON جداگانه بدهید.
-- لینک `hysteria2://` یا `hy2://` با یک پورت و TLS. گزینه‌های SNI، ALPN، `insecure` و Salamander پشتیبانی می‌شوند. Hysteria2 با sing-box اجرا و UDP آن از SOCKS داخلی Aether عبور می‌کند. Port hopping و گزینه‌های ناشناخته در لینک در این نسخه پذیرفته نمی‌شوند.
+- لینک `hysteria2://` یا `hy2://` با یک پورت و TLS. گزینه‌های SNI، ALPN، `security=tls`، `insecure` و Salamander پشتیبانی می‌شوند. Hysteria2 با sing-box اجرا و UDP آن از SOCKS داخلی Aether عبور می‌کند. Port hopping و گزینه‌های ناشناخته در لینک در این نسخه پذیرفته نمی‌شوند.
 
 IPv6 سالم اولویت دارد. وقتی هیچ IPv6 سالمی در دسترس نباشد مسیر IPv4 سالم استفاده می‌شود. هر peer اول با H3 روی UDP آزمایش می‌شود و اگر مسیر آماده نشود، H2 روی TCP هم آزمایش می‌شود. هر اتصال SOCKS5 ورودی از یکی از مسیرهای سالم عبور می‌کند. خروجی پنل TCP CONNECT است. برای فعال کردن فقط یکی از حامل‌ها، نصاب را با `sudo CP_MASQUE_TRANSPORT=h2 bash install.sh` یا `sudo CP_MASQUE_TRANSPORT=h3 bash install.sh` اجرا کنید.
 
