@@ -1,0 +1,44 @@
+name: CP Bond pilot release
+on:
+  push:
+    branches: [cp-bond-pilot-v0.1.0]
+    paths: ['cp-bond-pilot/**', '.github/workflows/cp-bond-pilot.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  linux-amd64:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: cp-bond-pilot
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Test and build
+        run: |
+          cargo +stable test --locked
+          cargo +stable build --release --locked
+          bash -n pilot.sh
+          python -m pip install 'websockets==15.0.1'
+          python test-pilot.py target/release/aether-bond-rust 2
+          python test-pilot.py target/release/aether-bond-rust 30
+      - name: Package
+        run: |
+          mkdir release
+          install -s -m 755 target/release/aether-bond-rust release/cp-bond-pilot
+          install -m 755 pilot.sh release/
+          install -m 644 gateway.py aether_transport.py README.md release/
+          tar -czf cp-bond-pilot-linux-amd64.tar.gz -C release .
+          sha256sum cp-bond-pilot-linux-amd64.tar.gz > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create cp-bond-pilot-v0.1.0 cp-bond-pilot-linux-amd64.tar.gz SHA256SUMS \
+            --target "$GITHUB_SHA" --title "CP Bond Pilot v0.1.0" \
+            --notes "Isolated two-way VLESS bonding pilot with up to 30 configured MASQUE paths."
