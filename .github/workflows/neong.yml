@@ -2,7 +2,7 @@ name: Build neong ARM64
 
 on:
   push:
-    branches: [neong-v0.1.0]
+    branches: [neong-v0.1.1]
     paths: ['neong/**', '.github/workflows/neong.yml']
   workflow_dispatch:
 
@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create neong-v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "neong v0.1.0 ARM64 Preview" \
+          gh release create neong-v0.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "neong v0.1.1 ARM64 Preview" \
             --notes "Android ARM64 preview. Signed with the runner's debug key. Source and build instructions are in neong/." \
             neong-arm64-v8a.apk SHA256SUMS
