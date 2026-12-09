@@ -2,7 +2,7 @@ name: Build neong ARM64
 
 on:
   push:
-    branches: [neong-v0.1.1]
+    branches: [neong-v0.1.2]
     paths: ['neong/**', '.github/workflows/neong.yml']
   workflow_dispatch:
 
@@ -32,6 +32,7 @@ jobs:
           git -C mobile checkout --detach FETCH_HEAD
           git -C mobile apply --check "$GITHUB_WORKSPACE/neong/neong.patch"
           git -C mobile apply "$GITHUB_WORKSPACE/neong/neong.patch"
+          bash "$GITHUB_WORKSPACE/neong/prepare-branding.sh" mobile "$GITHUB_WORKSPACE/neong/neong-logo.webp"
           lib="$PWD/mobile/V2rayNG/app/libs"
           mkdir -p "$lib/arm64-v8a"
           curl -fSL --retry 3 -o "$lib/libv2ray.aar" https://github.com/patterniha/AndroidLibXrayLite/releases/download/v26.12.8/libv2ray.aar
@@ -52,6 +53,8 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify neong-arm64-v8a.apk
           unzip -Z1 neong-arm64-v8a.apk > apk-entries.txt
+          grep -F "ic_neong_logo.webp" apk-entries.txt
+          if grep -F "ic_pattng_logo" apk-entries.txt; then exit 1; fi
           for native in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so libaether.so; do
             grep -Fx "lib/arm64-v8a/$native" apk-entries.txt
           done
@@ -81,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create neong-v0.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "neong v0.1.1 ARM64 Preview" \
+          gh release create neong-v0.1.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "neong v0.1.2 ARM64 Preview" \
             --notes "Android ARM64 preview. Signed with the runner's debug key. Source and build instructions are in neong/." \
             neong-arm64-v8a.apk SHA256SUMS

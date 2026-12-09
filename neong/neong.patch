@@ -1,5 +1,5 @@
 diff --git a/V2rayNG/app/build.gradle.kts b/V2rayNG/app/build.gradle.kts
-index 5bdca2e..de3d1c9 100644
+index 5bdca2e..d290680 100644
 --- a/V2rayNG/app/build.gradle.kts
 +++ b/V2rayNG/app/build.gradle.kts
 @@ -20,11 +20,11 @@ android {
@@ -12,8 +12,8 @@ index 5bdca2e..de3d1c9 100644
          targetSdk = 37
 -        versionCode = 765
 -        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "2.4.5"
-+        versionCode = 766
-+        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "0.1.1"
++        versionCode = 767
++        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "0.1.2"
  
          val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
          splits {
@@ -26,19 +26,82 @@ index 5bdca2e..de3d1c9 100644
              })
  
              val abiVersionCode = abiVersionCodes[abi] ?: return@forEach
+diff --git a/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml b/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml
+index c3e0eee..d21856e 100644
+--- a/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml
++++ b/V2rayNG/app/src/fdroid/res/xml/shortcuts.xml
+@@ -12,7 +12,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScSwitchActivity"
+-            android:targetPackage="com.patterniha.pattng.fdroid" />
++            android:targetPackage="com.ilioner1.neong.fdroid" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -27,7 +27,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScScannerActivity"
+-            android:targetPackage="com.patterniha.pattng.fdroid" />
++            android:targetPackage="com.ilioner1.neong.fdroid" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -42,7 +42,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScStartActivity"
+-            android:targetPackage="com.patterniha.pattng.fdroid" />
++            android:targetPackage="com.ilioner1.neong.fdroid" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -57,7 +57,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScStopActivity"
+-            android:targetPackage="com.patterniha.pattng.fdroid" />
++            android:targetPackage="com.ilioner1.neong.fdroid" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+ </shortcuts>
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
-index 8ee21bc..1b7bd88 100644
+index 8ee21bc..2a46787 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
-@@ -160,7 +160,7 @@ object AppConfig {
+@@ -159,27 +159,13 @@ object AppConfig {
+     const val GITHUB_RAW_URL = "https://raw.githubusercontent.com"
      const val GITHUB_DOWNLOAD_URL = "$GITHUB_URL/%s/releases/latest/download"
      const val ANDROID_PACKAGE_NAME_LIST_URL = "$GITHUB_RAW_URL/2dust/androidpackagenamelist/master/proxy.txt"
-     const val APP_URL = "$GITHUB_URL/patterniha/PattNG"
+-    const val APP_URL = "$GITHUB_URL/patterniha/PattNG"
 -    const val APP_API_URL = "https://api.github.com/repos/patterniha/PattNG/releases"
++    const val APP_URL = "$GITHUB_URL/ilioner1/CP-Tunnel"
++    const val APP_SOURCE_URL = "$APP_URL/tree/neong-v0.1.2/neong"
 +    const val APP_API_URL = "https://api.github.com/repos/ilioner1/CP-Tunnel/releases"
      const val APP_ISSUES_URL = "$APP_URL/issues"
      const val AETHER_URL = "$GITHUB_URL/CluvexStudio/aether"
-     const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
+-    const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
++    const val APP_WIKI_MODE = "$APP_URL/tree/neong-v0.1.2/neong"
+     const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"
+-    const val APP_PROMOTION_URL = "aHR0cHM6Ly85LjIzNDQ1Ni54eXovYWJjLmh0bWw="
+-    const val TG_CHANNEL_URL = "https://t.me/patt_channel_x"
+-
+-    /** PattNG: the wallets the Donate dialog lists, network and address; an address is copied exactly as written here. */
+-    val DONATION_WALLETS = listOf(
+-        "USDT (BEP20)" to "0x76a768B53Ca77B43086946315f0BDF21156bF424",
+-        "USDT (TRC20)" to "TU5gKvKqcXPn8itp1DouBCwcqGHMemBm8o",
+-        "TON (TON)" to "UQAc-mZB3y7uxWHKiMmq0ORZEYgycWDWZ4V1k73HsXvTJx-i",
+-        "BTC (BTC)" to "bc1q8cptsn497hlfay6ypaaladldlrjalvx2ah233g"
+-    )
+-
+-    /** PattNG: the author's ID the Donate dialog shows below the wallets, a link to the author's Telegram. */
+-    const val AUTHOR_ID = "@patterniha"
+-    const val AUTHOR_TELEGRAM_URL = "https://t.me/patterniha"
+-
+     const val DELAY_TEST_URL = "https://www.gstatic.com/generate_204"
+     const val DELAY_TEST_URL2 = "https://www.google.com/generate_204"
+     const val OBSERVATORY_LEAST_PING_INTERVAL = "3m"
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt
 index 78f3e49..d4d59c4 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt
@@ -317,8 +380,814 @@ index 97d3840..aa499ce 100644
          LogUtil.i(
              AppConfig.TAG,
              "Found new version: $latestVersion (current: ${BuildConfig.VERSION_NAME})"
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
+index 5bf2467..ba70fdb 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainActivity.kt
+@@ -169,18 +169,10 @@ open class MainActivity : HelperBaseComponentActivity() {
+ 
+             is MainAction.SelectServer -> setSelectServer(action.guid)
+             is MainAction.EditServer -> editServer(action.guid, action.profile)
+-            is MainAction.CopyDonationAddress -> copyDonationAddress(action.address)
+-            MainAction.OpenAuthorTelegram -> Utils.openUri(this, AppConfig.AUTHOR_TELEGRAM_URL)
+             else -> mainViewModel.onAction(action)
+         }
+     }
+ 
+-    /** PattNG: puts a donation address on the clipboard just as the Donate dialog shows it. */
+-    private fun copyDonationAddress(address: String) {
+-        Utils.setClipboard(this, address)
+-        toastSuccess(R.string.toast_success)
+-    }
+-
+     private fun navigateTo(destination: MainDestination) {
+         val intent = when (destination) {
+             MainDestination.Subscriptions -> Intent(this, SubSettingActivity::class.java)
+@@ -192,10 +184,6 @@ open class MainActivity : HelperBaseComponentActivity() {
+             MainDestination.CheckUpdate -> Intent(this, CheckUpdateActivity::class.java)
+             MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
+             MainDestination.About -> Intent(this, AboutActivity::class.java)
+-            MainDestination.TelegramChannel -> {
+-                Utils.openUri(this, AppConfig.TG_CHANNEL_URL)
+-                return
+-            }
+         }
+         settingsActivityLauncher.launch(intent)
+     }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainContract.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainContract.kt
+index ebc0a9e..1b479e4 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainContract.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/MainContract.kt
+@@ -84,9 +84,7 @@ sealed interface MainAction {
+     data object DismissQRCodeDialog : MainAction
+ 
+     /** PattNG: the Donate dialog's copy button of [address], one of AppConfig.DONATION_WALLETS. */
+-    data class CopyDonationAddress(val address: String) : MainAction
+     /** PattNG: the Donate dialog's link of the author's ID, AppConfig.AUTHOR_TELEGRAM_URL. */
+-    data object OpenAuthorTelegram : MainAction
+ 
+     data class ImportBatchConfig(val configText: String) : MainAction
+ 
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDialogs.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDialogs.kt
+index 3b6c0b2..5c6e70e 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDialogs.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDialogs.kt
+@@ -1,29 +1,8 @@
+ package com.v2ray.ang.ui.mobile.main.component
+ 
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.text.selection.SelectionContainer
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.AlertDialog
+-import androidx.compose.material3.Icon
+-import androidx.compose.material3.IconButton
+-import androidx.compose.material3.MaterialTheme
+-import androidx.compose.material3.Text
+-import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.saveable.listSaver
+-import androidx.compose.ui.Alignment
+-import androidx.compose.ui.Modifier
+-import androidx.compose.ui.res.painterResource
+ import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.semantics.Role
+-import androidx.compose.ui.text.font.FontFamily
+-import androidx.compose.ui.text.style.TextDecoration
+-import androidx.compose.ui.unit.dp
+-import com.v2ray.ang.AppConfig
+ import com.v2ray.ang.R
+ import com.v2ray.ang.ui.mobile.compose.DeleteConfirmDialog
+ 
+@@ -53,10 +32,6 @@ fun MainDialogs(
+     showRemoveConfirm: ServerDeleteTarget?,
+     onDismissRemove: () -> Unit,
+     onConfirmRemove: (String) -> Unit,
+-    showDonate: Boolean,
+-    onDismissDonate: () -> Unit,
+-    onCopyDonationAddress: (String) -> Unit,
+-    onOpenAuthorTelegram: () -> Unit,
+ ) {
+     if (showDelAllConfirm) {
+         DeleteConfirmDialog(
+@@ -87,72 +62,4 @@ fun MainDialogs(
+             onDismiss = onDismissRemove
+         )
+     }
+-    if (showDonate) {
+-        DonateDialog(onCopy = onCopyDonationAddress, onOpenAuthor = onOpenAuthorTelegram, onDismiss = onDismissDonate)
+-    }
+-}
+-
+-/**
+- * PattNG: PattNG's donation wallets, each address selectable and copied whole by its button, and below them the author's
+- * ID, a link to the author's Telegram; OK closes it.
+- */
+-@Composable
+-private fun DonateDialog(onCopy: (String) -> Unit, onOpenAuthor: () -> Unit, onDismiss: () -> Unit) {
+-    AlertDialog(
+-        onDismissRequest = onDismiss,
+-        title = { Text(stringResource(R.string.title_donate)) },
+-        text = {
+-            Column(
+-                modifier = Modifier.verticalScroll(rememberScrollState()),
+-                verticalArrangement = Arrangement.spacedBy(12.dp)
+-            ) {
+-                AppConfig.DONATION_WALLETS.forEach { (network, address) ->
+-                    Row(verticalAlignment = Alignment.CenterVertically) {
+-                        Column(modifier = Modifier.weight(1f)) {
+-                            Text(text = network, style = MaterialTheme.typography.titleSmall)
+-                            SelectionContainer {
+-                                Text(
+-                                    text = address,
+-                                    style = MaterialTheme.typography.bodyMedium,
+-                                    fontFamily = FontFamily.Monospace
+-                                )
+-                            }
+-                        }
+-                        IconButton(onClick = { onCopy(address) }) {
+-                            Icon(
+-                                painter = painterResource(R.drawable.ic_copy),
+-                                contentDescription = stringResource(R.string.acc_copy_address, network)
+-                            )
+-                        }
+-                    }
+-                }
+-                // The author's ID below the wallets, a link to the author's Telegram
+-                Row(verticalAlignment = Alignment.CenterVertically) {
+-                    Column(modifier = Modifier.weight(1f)) {
+-                        Text(text = "ID", style = MaterialTheme.typography.titleSmall)
+-                        Text(
+-                            text = AppConfig.AUTHOR_ID,
+-                            modifier = Modifier.clickable(role = Role.Button, onClick = onOpenAuthor),
+-                            color = MaterialTheme.colorScheme.primary,
+-                            style = MaterialTheme.typography.bodyMedium,
+-                            fontFamily = FontFamily.Monospace,
+-                            textDecoration = TextDecoration.Underline
+-                        )
+-                    }
+-                    IconButton(onClick = onOpenAuthor) {
+-                        Icon(
+-                            painter = painterResource(R.drawable.ic_telegram_24dp),
+-                            contentDescription = stringResource(R.string.title_tg_channel)
+-                        )
+-                    }
+-                }
+-            }
+-        },
+-        confirmButton = {
+-            TextButton(onClick = onDismiss) {
+-                Text(stringResource(R.string.action_ok))
+-            }
+-        },
+-        containerColor = MaterialTheme.colorScheme.surface
+-    )
+ }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt
+index cbfa937..003ed46 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainDrawer.kt
+@@ -37,7 +37,6 @@ enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRe
+     UserAssets(R.drawable.ic_file_24dp, R.string.title_user_asset_setting),
+     Settings(R.drawable.ic_settings_24dp, R.string.title_settings),
+     // PattNG: the PattNG Telegram channel, moved here from About, takes the place of upstream's Promotion.
+-    TelegramChannel(R.drawable.ic_telegram_24dp, R.string.title_tg_channel),
+     Logcat(R.drawable.ic_logcat_24dp, R.string.title_logcat),
+     CheckUpdate(R.drawable.ic_check_update_24dp, R.string.update_check_for_update),
+     BackupRestore(R.drawable.ic_restore_24dp, R.string.title_configuration_backup_restore),
+@@ -53,7 +52,6 @@ internal val primaryDrawerItems = listOf(
+ )
+ 
+ internal val drawerItems = primaryDrawerItems + listOf(
+-    MainDestination.TelegramChannel,
+     MainDestination.Logcat,
+     MainDestination.CheckUpdate,
+     MainDestination.BackupRestore,
+@@ -86,10 +84,8 @@ fun MainDrawerContent(drawerState: DrawerState, onNavigate: (MainDestination) ->
+                     horizontalAlignment = Alignment.CenterHorizontally,
+                     verticalArrangement = Arrangement.Center
+                 ) {
+-                    // PattNG: full-color circular logo, no dark-mode tint (tinting a photo logo
+-                    // would flatten it into a white disc)
+                     Image(
+-                        painter = painterResource(R.drawable.ic_pattng_logo),
++                        painter = painterResource(R.drawable.ic_neong_logo),
+                         contentDescription = null,
+                         modifier = Modifier.size(120.dp)
+                     )
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt
+index fadb200..fedee90 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainScreen.kt
+@@ -85,7 +85,6 @@ fun MainScreen(
+     var showRemoveConfirm by rememberSaveable(stateSaver = ServerDeleteTarget.Saver) {
+         mutableStateOf<ServerDeleteTarget?>(null)
+     }
+-    var showDonate by rememberSaveable { mutableStateOf(false) }
+ 
+     var shareTarget by remember { mutableStateOf<Triple<String, ProfileItem, Boolean>?>(null) }
+     val removeServer: (String, String) -> Unit = { guid, profileName ->
+@@ -138,10 +137,6 @@ fun MainScreen(
+         showRemoveConfirm = showRemoveConfirm,
+         onDismissRemove = { showRemoveConfirm = null },
+         onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) },
+-        showDonate = showDonate,
+-        onDismissDonate = { showDonate = false },
+-        onCopyDonationAddress = { address -> onAction(MainAction.CopyDonationAddress(address)) },
+-        onOpenAuthorTelegram = { onAction(MainAction.OpenAuthorTelegram) }
+     )
+ 
+     if (shareTarget != null) {
+@@ -195,7 +190,6 @@ fun MainScreen(
+                     },
+                     onSearchToggle = { show: Boolean -> showSearch = show },
+                     onMenuClick = { scope.launch { drawerState.open() } },
+-                    onDonateClick = { showDonate = true },
+                     onAction = onAction,
+                     onMoreMenuAction = { action ->
+                         when (action) {
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainTopBar.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainTopBar.kt
+index 58cb4db..0ab0f9b 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainTopBar.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/MainTopBar.kt
+@@ -37,7 +37,6 @@ fun MainTopBar(
+     onSearchClose: () -> Unit,
+     onSearchToggle: (Boolean) -> Unit,
+     onMenuClick: () -> Unit,
+-    onDonateClick: () -> Unit,
+     onAction: (MainAction) -> Unit,
+     onMoreMenuAction: (MainMoreMenuAction) -> Unit
+ ) {
+@@ -50,7 +49,7 @@ fun MainTopBar(
+     val maxMenuHeight = LocalConfiguration.current.screenHeightDp.dp - statusBarHeight - navBarHeight - 20.dp
+ 
+     AppTopBar(
+-        title = stringResource(R.string.title_server),
++        title = stringResource(R.string.app_name),
+         onBackClick = {},
+         isLoading = isLoading,
+         isSearchActive = showSearch,
+@@ -71,10 +70,6 @@ fun MainTopBar(
+         },
+         actions = {
+             if (!showSearch) {
+-                // PattNG: Donate stands between the title and the search button.
+-                IconButton(onClick = onDonateClick) {
+-                    Icon(painterResource(R.drawable.ic_donate_24dp), contentDescription = stringResource(R.string.title_donate))
+-                }
+                 IconButton(onClick = { onSearchToggle(true) }) {
+                     Icon(painterResource(R.drawable.ic_search_24dp), contentDescription = stringResource(R.string.acc_search))
+                 }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt
+index 7177a70..f9ee0e3 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/ui/tv/main/TvMainDrawer.kt
+@@ -168,7 +168,7 @@ private fun NavigationDrawerScope.TvMainDrawerContent(
+                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                         val isDarkTheme = LocalDarkTheme.current
+                         Image(
+-                            painter = painterResource(R.mipmap.ic_launcher_foreground),
++                            painter = painterResource(R.drawable.ic_neong_logo),
+                             contentDescription = null,
+                             modifier = Modifier.size(36.dp),
+                             colorFilter = if (isDarkTheme) ColorFilter.tint(Color.White, BlendMode.SrcIn) else null
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/util/Utils.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/util/Utils.kt
+index 4b6c2a0..858284b 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/util/Utils.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/util/Utils.kt
+@@ -454,7 +454,7 @@ object Utils {
+      *
+      * @return True if the package is Xray, false otherwise.
+      */
+-    fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.v2ray.ang") || BuildConfig.APPLICATION_ID.startsWith("com.patterniha.pattng")
++    fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.v2ray.ang") || BuildConfig.APPLICATION_ID.startsWith("com.ilioner1.neong")
+ 
+     /**
+      * Check if an IPv4 address is within an IPv4 CIDR range
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/AboutViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/AboutViewModel.kt
+index 33ec16a..43aad16 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/AboutViewModel.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/AboutViewModel.kt
+@@ -17,7 +17,7 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
+     val appIdText: String = BuildConfig.APPLICATION_ID
+ 
+     fun openSourceCodeUrl(context: Context) {
+-        Utils.openUri(context, AppConfig.APP_URL)
++        Utils.openUri(context, AppConfig.APP_SOURCE_URL)
+     }
+ 
+     fun openIssuesUrl(context: Context) {
+@@ -29,10 +29,6 @@ class AboutViewModel(application: Application) : BaseViewModel(application) {
+         Utils.openUri(context, AppConfig.AETHER_URL)
+     }
+ 
+-    fun openTelegramChannelUrl(context: Context) {
+-        Utils.openUri(context, AppConfig.TG_CHANNEL_URL)
+-    }
+-
+     fun openPrivacyPolicyUrl(context: Context) {
+         Utils.openUri(context, AppConfig.APP_PRIVACY_POLICY)
+     }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
+index 87aa4e8..eb6e645 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
+@@ -402,9 +402,7 @@ class MainViewModel(
+             is MainAction.ImportManually,
+             MainAction.RestartService,
+             MainAction.LocateSelectedServer,
+-            is MainAction.EditServer,
+-            is MainAction.CopyDonationAddress,
+-            MainAction.OpenAuthorTelegram -> {
++            is MainAction.EditServer -> {
+                 // Handled by Activity via its onAction lambda
+             }
+         }
+diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml
+index c20725d..a41f8be 100644
+--- a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml
++++ b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml
+@@ -1,9 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@color/ic_banner_background" />
+-    <foreground>
+-        <inset
+-            android:drawable="@mipmap/ic_banner_foreground"
+-            android:inset="10%" />
+-    </foreground>
+-</adaptive-icon>
+\ No newline at end of file
++<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:drawable="@color/ic_neong_background" android:width="320dp" android:height="180dp" />
++    <item android:drawable="@drawable/ic_neong_logo"
++        android:width="160dp" android:height="160dp" android:gravity="center" />
++</layer-list>
+diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+index 95f90d2..541923b 100644
+--- a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
++++ b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+@@ -1,6 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@mipmap/ic_launcher_bg" />
+-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+-    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+-</adaptive-icon>
+\ No newline at end of file
++    <background android:drawable="@color/ic_neong_background" />
++    <foreground>
++        <inset android:drawable="@drawable/ic_neong_logo" android:inset="14%" />
++    </foreground>
++</adaptive-icon>
+diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+index 6e8a9f3..541923b 100644
+--- a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
++++ b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
+@@ -1,5 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+-    <background android:drawable="@mipmap/ic_launcher_bg" />
+-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+-</adaptive-icon>
+\ No newline at end of file
++    <background android:drawable="@color/ic_neong_background" />
++    <foreground>
++        <inset android:drawable="@drawable/ic_neong_logo" android:inset="14%" />
++    </foreground>
++</adaptive-icon>
+diff --git a/V2rayNG/app/src/main/res/values-ar/strings.xml b/V2rayNG/app/src/main/res/values-ar/strings.xml
+index 464a180..332dbf8 100644
+--- a/V2rayNG/app/src/main/res/values-ar/strings.xml
++++ b/V2rayNG/app/src/main/res/values-ar/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">التبديل</string>
+     <string name="app_tile_name">التبديل</string>
+     <string name="app_tile_first_use">أول استخدام لهذه الميزة، يرجى استخدام التطبيق لإضافة خادم</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">اسحب لأسفل للتحديث!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">خدمة PattNG</string>
++    <string name="notification_channel_service">خدمة neong</string>
+     <string name="notification_channel_subscription_updates">تحديثات الاشتراكات</string>
+     <string name="notification_channel_connection_checks">فحوص الاتصال</string>
+     <string name="notification_action_stop_v2ray">إيقاف</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">الكود المصدري</string>
+     <string name="title_oss_license">تراخيص المصادر المفتوحة</string>
+     <string name="title_translators">المترجمون</string>
+-    <string name="title_tg_channel">قناة Telegram</string>
+-    <string name="title_donate">تبرع</string>
+ 
+     <string name="title_pref_promotion">ترويج</string>
+ 
+@@ -582,7 +580,6 @@
+     <string name="acc_download_file">تنزيل ملفات الموارد</string>
+     <string name="acc_qr_code">رمز QR</string>
+     <string name="acc_copy_log">نسخ السجل</string>
+-    <string name="acc_copy_address">نسخ عنوان %1$s</string>
+     <string name="acc_clear_log">مسح السجل</string>
+     <string name="acc_add_rule">إضافة قاعدة توجيه</string>
+     <string name="acc_start">بدء الخدمة</string>
+diff --git a/V2rayNG/app/src/main/res/values-az/strings.xml b/V2rayNG/app/src/main/res/values-az/strings.xml
+index 1d4a29b..6cfa93e 100644
+--- a/V2rayNG/app/src/main/res/values-az/strings.xml
++++ b/V2rayNG/app/src/main/res/values-az/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">Keçid</string>
+     <string name="app_tile_name">Keçid</string>
+     <string name="app_tile_first_use">Bu funksiyanı istifadə etməzdən əvvəl tətbiqə profil əlavə edin.</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">Yeniləmək üçün aşağı çəkin!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">PattNG xidməti</string>
++    <string name="notification_channel_service">neong xidməti</string>
+     <string name="notification_channel_subscription_updates">Abunəlik yenilənmələri</string>
+     <string name="notification_channel_connection_checks">Bağlantı yoxlamaları</string>
+     <string name="notification_action_stop_v2ray">Dayandır</string>
+@@ -335,8 +335,6 @@
+     <string name="title_source_code">Mənbə kodu</string>
+     <string name="title_oss_license">Açıq mənbə lisenziyaları</string>
+     <string name="title_translators">Tərcüməçilər</string>
+-    <string name="title_tg_channel">Telegram kanalı</string>
+-    <string name="title_donate">İanə et</string>
+ 
+     <string name="title_pref_promotion">Təşviqat</string>
+ 
+@@ -575,7 +573,6 @@
+     <string name="acc_download_file">Resurs fayllarını endir</string>
+     <string name="acc_qr_code">QR kod</string>
+     <string name="acc_copy_log">Jurnalı kopyala</string>
+-    <string name="acc_copy_address">%1$s ünvanını kopyala</string>
+     <string name="acc_clear_log">Jurnalı təmizlə</string>
+     <string name="acc_add_rule">Marşrutlaşdırma qaydası əlavə et</string>
+     <string name="acc_start">Xidməti başlat</string>
+diff --git a/V2rayNG/app/src/main/res/values-bn/strings.xml b/V2rayNG/app/src/main/res/values-bn/strings.xml
+index ef25aed..0c41c64 100644
+--- a/V2rayNG/app/src/main/res/values-bn/strings.xml
++++ b/V2rayNG/app/src/main/res/values-bn/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">সুইচ</string>
+     <string name="app_tile_name">সুইচ</string>
+     <string name="app_tile_first_use">এই ফিচারটি প্রথম ব্যবহার করা হচ্ছে, সার্ভার যোগ করতে অ্যাপটি ব্যবহার করুন</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">রিফ্রেশ করতে নিচে টানুন!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">PattNG সার্ভিস</string>
++    <string name="notification_channel_service">neong সার্ভিস</string>
+     <string name="notification_channel_subscription_updates">সাবস্ক্রিপশন আপডেট</string>
+     <string name="notification_channel_connection_checks">সংযোগ পরীক্ষা</string>
+     <string name="notification_action_stop_v2ray">বন্ধ করুন</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">সোর্স কোড</string>
+     <string name="title_oss_license">ওপেন সোর্স লাইসেন্স</string>
+     <string name="title_translators">অনুবাদকগণ</string>
+-    <string name="title_tg_channel">টেলিগ্রাম চ্যানেল</string>
+-    <string name="title_donate">দান করুন</string>
+ 
+     <string name="title_pref_promotion">প্রচার</string>
+ 
+@@ -574,7 +572,6 @@
+     <string name="acc_download_file">অ্যাসেট ফাইল ডাউনলোড করুন</string>
+     <string name="acc_qr_code">QR কোড</string>
+     <string name="acc_copy_log">লগ কপি করুন</string>
+-    <string name="acc_copy_address">%1$s ঠিকানা কপি করুন</string>
+     <string name="acc_clear_log">লগ মুছুন</string>
+     <string name="acc_add_rule">রাউটিং নিয়ম যোগ করুন</string>
+     <string name="acc_start">সার্ভিস শুরু করুন</string>
+diff --git a/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml b/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
+index 07fc34a..0fbc09e 100644
+--- a/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
++++ b/V2rayNG/app/src/main/res/values-bqi-rIR/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">آلشت</string>
+     <string name="app_tile_name">آلشت</string>
+     <string name="app_tile_first_use">سی کرت ٱولی و کار بوردن ای ویژیی، ٱول ز من برنومه ی سرور ازاف کۊنین</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">سی وانۊ کردن، بلگه ن بلم بکشین!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">سرویس PattNG</string>
++    <string name="notification_channel_service">سرویس neong</string>
+     <string name="notification_channel_subscription_updates">ورۊ کردن اشتراکا</string>
+     <string name="notification_channel_connection_checks">واجۊری منپیز</string>
+     <string name="notification_action_stop_v2ray">واڌاشتن</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">کود بونچک</string>
+     <string name="title_oss_license">موجوزا کود بونچک</string>
+     <string name="title_translators">ولرنی کارووݩ</string>
+-    <string name="title_tg_channel">تورگه تلگرام</string>
+-    <string name="title_donate">هیاری مالی</string>
+ 
+     <string name="title_pref_promotion">تبلیقات</string>
+ 
+@@ -574,7 +572,6 @@
+     <string name="acc_download_file">دانلود فایلا بونچک جوقرافیایی</string>
+     <string name="acc_qr_code">کود QR</string>
+     <string name="acc_copy_log">لف گیری گوزارش</string>
+-    <string name="acc_copy_address">لف گیری نشۊوی %1$s</string>
+     <string name="acc_clear_log">روفتن گوزارش</string>
+     <string name="acc_add_rule">ٱووردن قانووݩ</string>
+     <string name="acc_start">ره وستن سرویس</string>
+diff --git a/V2rayNG/app/src/main/res/values-fa/strings.xml b/V2rayNG/app/src/main/res/values-fa/strings.xml
+index 8d1d71d..e8a42f1 100644
+--- a/V2rayNG/app/src/main/res/values-fa/strings.xml
++++ b/V2rayNG/app/src/main/res/values-fa/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">تعویض</string>
+     <string name="app_tile_name">تعویض</string>
+     <string name="app_tile_first_use">برای اولین استفاده از این قابلیت، لطفاً ابتدا از داخل برنامه یک سرور اضافه کنید</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">برای بروزرسانی، صفحه را به پایین بکشید!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">سرویس PattNG</string>
++    <string name="notification_channel_service">سرویس neong</string>
+     <string name="notification_channel_subscription_updates">به‌روزرسانی اشتراک‌ها</string>
+     <string name="notification_channel_connection_checks">بررسی اتصال</string>
+     <string name="notification_action_stop_v2ray">توقف</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">کد منبع</string>
+     <string name="title_oss_license">مجوز های منبع باز</string>
+     <string name="title_translators">مترجمان</string>
+-    <string name="title_tg_channel">کانال تلگرام</string>
+-    <string name="title_donate">حمایت مالی</string>
+ 
+     <string name="title_pref_promotion">تبلیغات</string>
+ 
+@@ -574,7 +572,6 @@
+     <string name="acc_download_file">دانلود فایل‌های منبع</string>
+     <string name="acc_qr_code">کد QR</string>
+     <string name="acc_copy_log">کپی گزارش</string>
+-    <string name="acc_copy_address">کپی نشانی %1$s</string>
+     <string name="acc_clear_log">پاک کردن گزارش</string>
+     <string name="acc_add_rule">افزودن قانون مسیریابی</string>
+     <string name="acc_start">شروع سرویس</string>
+diff --git a/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml b/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
+index 01a8257..cba73f5 100644
+--- a/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
++++ b/V2rayNG/app/src/main/res/values-pt-rBR/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">Alternar</string>
+     <string name="app_tile_name">Alternar</string>
+     <string name="app_tile_first_use">Adicione um perfil no app antes de usar este recurso.</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">Puxe para baixo para atualizar!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">Serviço do PattNG</string>
++    <string name="notification_channel_service">Serviço do neong</string>
+     <string name="notification_channel_subscription_updates">Atualizações de assinaturas</string>
+     <string name="notification_channel_connection_checks">Verificações de conexão</string>
+     <string name="notification_action_stop_v2ray">Parar</string>
+@@ -331,8 +331,6 @@
+     <string name="title_source_code">Código-fonte</string>
+     <string name="title_oss_license">Licenças de código aberto</string>
+     <string name="title_translators">Tradutores</string>
+-    <string name="title_tg_channel">Canal do Telegram</string>
+-    <string name="title_donate">Doar</string>
+ 
+     <string name="title_pref_promotion">Promoção</string>
+ 
+@@ -571,7 +569,6 @@
+     <string name="acc_download_file">Baixar arquivos de recurso</string>
+     <string name="acc_qr_code">QR code</string>
+     <string name="acc_copy_log">Copiar log</string>
+-    <string name="acc_copy_address">Copiar endereço de %1$s</string>
+     <string name="acc_clear_log">Limpar log</string>
+     <string name="acc_add_rule">Adicionar regra de roteamento</string>
+     <string name="acc_start">Iniciar serviço</string>
+diff --git a/V2rayNG/app/src/main/res/values-ru/strings.xml b/V2rayNG/app/src/main/res/values-ru/strings.xml
+index fc91112..5a4e5b1 100644
+--- a/V2rayNG/app/src/main/res/values-ru/strings.xml
++++ b/V2rayNG/app/src/main/res/values-ru/strings.xml
+@@ -1,8 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
+-    <string name="app_widget_name">PattNG</string>
+-    <string name="app_tile_name">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
++    <string name="app_widget_name">neong</string>
++    <string name="app_tile_name">neong</string>
+     <string name="app_tile_first_use">Добавьте профиль в приложении перед использованием этой функции.</string>
+     <string name="navigation_drawer_open">Открыть панель навигации</string>
+     <string name="navigation_drawer_close">Закрыть панель навигации</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">Потяните вниз для обновления!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">Служба PattNG</string>
++    <string name="notification_channel_service">Служба neong</string>
+     <string name="notification_channel_subscription_updates">Обновления подписок</string>
+     <string name="notification_channel_connection_checks">Проверки соединения</string>
+     <string name="notification_action_stop_v2ray">Остановить</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">Исходный код</string>
+     <string name="title_oss_license">Лицензии открытого исходного кода</string>
+     <string name="title_translators">Переводчики</string>
+-    <string name="title_tg_channel">Telegram-канал</string>
+-    <string name="title_donate">Пожертвовать</string>
+ 
+     <string name="title_pref_promotion">Предложения</string>
+ 
+@@ -578,7 +576,6 @@
+     <string name="acc_download_file">Загрузить файлы ресурсов</string>
+     <string name="acc_qr_code">QR-код</string>
+     <string name="acc_copy_log">Копировать журнал</string>
+-    <string name="acc_copy_address">Копировать адрес %1$s</string>
+     <string name="acc_clear_log">Очистить журнал</string>
+     <string name="acc_add_rule">Добавить правило маршрутизации</string>
+     <string name="acc_start">Запустить службу</string>
+diff --git a/V2rayNG/app/src/main/res/values-vi/strings.xml b/V2rayNG/app/src/main/res/values-vi/strings.xml
+index df36ad1..7175513 100644
+--- a/V2rayNG/app/src/main/res/values-vi/strings.xml
++++ b/V2rayNG/app/src/main/res/values-vi/strings.xml
+@@ -1,9 +1,9 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">Kết nối ngay</string>
+     <string name="app_tile_name">Kết nối ngay</string>
+-    <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào PattNG để sử dụng!</string>
++    <string name="app_tile_first_use">Vui lòng thêm một cấu hình vào neong để sử dụng!</string>
+     <string name="navigation_drawer_open">Mở Menu ứng dụng</string>
+     <string name="navigation_drawer_close">Đóng Menu ứng dụng</string>
+     <string name="migration_success">Đã chuyển dữ liệu!</string>
+@@ -14,20 +14,20 @@
+     <string name="pull_down_to_refresh">Kéo xuống để làm mới!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">Dịch vụ PattNG</string>
++    <string name="notification_channel_service">Dịch vụ neong</string>
+     <string name="notification_channel_subscription_updates">Cập nhật gói đăng ký</string>
+     <string name="notification_channel_connection_checks">Kiểm tra kết nối</string>
+-    <string name="notification_action_stop_v2ray">Ngắt kết nối PattNG</string>
+-    <string name="toast_permission_denied">Vui lòng cấp các quyền cần thiết cho PattNG. Bạn có thể đã từ chối quyền truy cập máy ảnh hoặc bộ nhớ.</string>
++    <string name="notification_action_stop_v2ray">Ngắt kết nối neong</string>
++    <string name="toast_permission_denied">Vui lòng cấp các quyền cần thiết cho neong. Bạn có thể đã từ chối quyền truy cập máy ảnh hoặc bộ nhớ.</string>
+     <string name="toast_permission_denied_notification">Không thể nhận quyền thông báo</string>
+     <string name="notification_action_more">Nhấn để biết thêm…</string>
+-    <string name="toast_services_start">Đang khởi động PattNG…</string>
+-    <string name="toast_services_stop">Đã dừng PattNG!</string>
+-    <string name="toast_services_success">Đã khởi động PattNG!</string>
+-    <string name="toast_services_failure">Không thể khởi động PattNG, kiểm tra lại cấu hình!</string>
++    <string name="toast_services_start">Đang khởi động neong…</string>
++    <string name="toast_services_stop">Đã dừng neong!</string>
++    <string name="toast_services_success">Đã khởi động neong!</string>
++    <string name="toast_services_failure">Không thể khởi động neong, kiểm tra lại cấu hình!</string>
+ 
+     <!--ServerActivity-->
+-    <string name="title_server">PattNG</string>
++    <string name="title_server">neong</string>
+     <string name="menu_item_add_config">Thêm cấu hình</string>
+     <string name="menu_item_save_config">Lưu cấu hình</string>
+     <string name="menu_item_edit_config">Chỉnh sửa cấu hình</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">Mã nguồn</string>
+     <string name="title_oss_license">Giấy phép mã nguồn mở</string>
+     <string name="title_translators">Người dịch</string>
+-    <string name="title_tg_channel">Kênh Telegram</string>
+-    <string name="title_donate">Ủng hộ</string>
+ 
+     <string name="title_pref_promotion">Ưu đãi</string>
+ 
+@@ -418,7 +416,7 @@
+     <string name="toast_server_not_found_in_group">Không tìm thấy máy chủ đã chọn trong nhóm hiện tại</string>
+     <string name="title_locate_selected_config">Tìm cấu hình đã chọn</string>
+ 
+-    <string name="tasker_start_service">Khởi động PattNG</string>
++    <string name="tasker_start_service">Khởi động neong</string>
+     <string name="tasker_setting_confirm">Xác nhận</string>
+ 
+     <!-- RoutingSettingActivity -->
+@@ -572,7 +570,6 @@
+     <string name="acc_download_file">Tải xuống tệp tài nguyên</string>
+     <string name="acc_qr_code">Mã QR</string>
+     <string name="acc_copy_log">Sao chép nhật ký</string>
+-    <string name="acc_copy_address">Sao chép địa chỉ %1$s</string>
+     <string name="acc_clear_log">Xóa nhật ký</string>
+     <string name="acc_add_rule">Thêm quy tắc định tuyến</string>
+     <string name="acc_start">Khởi động dịch vụ</string>
+diff --git a/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml b/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
+index 77618ad..b8d2336 100644
+--- a/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
++++ b/V2rayNG/app/src/main/res/values-zh-rCN/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">开关</string>
+     <string name="app_tile_name">开关</string>
+     <string name="app_tile_first_use">初次使用此功能请先用 APP 添加配置</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">请下拉刷新!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">PattNG 服务</string>
++    <string name="notification_channel_service">neong 服务</string>
+     <string name="notification_channel_subscription_updates">订阅更新</string>
+     <string name="notification_channel_connection_checks">连接检查</string>
+     <string name="notification_action_stop_v2ray">停止</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">源代码</string>
+     <string name="title_oss_license">开源许可证</string>
+     <string name="title_translators">翻译贡献者</string>
+-    <string name="title_tg_channel">Telegram 频道</string>
+-    <string name="title_donate">捐赠</string>
+ 
+     <string name="title_pref_promotion">推广</string>
+ 
+@@ -572,7 +570,6 @@
+     <string name="acc_download_file">下载资源文件</string>
+     <string name="acc_qr_code">二维码</string>
+     <string name="acc_copy_log">复制日志</string>
+-    <string name="acc_copy_address">复制 %1$s 地址</string>
+     <string name="acc_clear_log">清除日志</string>
+     <string name="acc_add_rule">添加路由规则</string>
+     <string name="acc_start">启动服务</string>
+diff --git a/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml b/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
+index 03a1a5e..d25db37 100644
+--- a/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
++++ b/V2rayNG/app/src/main/res/values-zh-rTW/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">開關</string>
+     <string name="app_tile_name">開關</string>
+     <string name="app_tile_first_use">首次使用此功能，請使用此應用程式新增伺服器</string>
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">請下拉重新整理！</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">PattNG 服務</string>
++    <string name="notification_channel_service">neong 服務</string>
+     <string name="notification_channel_subscription_updates">訂閱更新</string>
+     <string name="notification_channel_connection_checks">連線檢查</string>
+     <string name="notification_action_stop_v2ray">停止</string>
+@@ -334,8 +334,6 @@
+     <string name="title_source_code">原始碼</string>
+     <string name="title_oss_license">開放原始碼授權</string>
+     <string name="title_translators">翻譯貢獻者</string>
+-    <string name="title_tg_channel">Telegram 頻道</string>
+-    <string name="title_donate">捐贈</string>
+ 
+     <string name="title_pref_promotion">推廣</string>
+ 
+@@ -572,7 +570,6 @@
+     <string name="acc_download_file">下載資源檔案</string>
+     <string name="acc_qr_code">QR Code</string>
+     <string name="acc_copy_log">複製日誌</string>
+-    <string name="acc_copy_address">複製 %1$s 位址</string>
+     <string name="acc_clear_log">清除日誌</string>
+     <string name="acc_add_rule">新增路由規則</string>
+     <string name="acc_start">啟動服務</string>
+diff --git a/V2rayNG/app/src/main/res/values/ic_neong_background.xml b/V2rayNG/app/src/main/res/values/ic_neong_background.xml
+new file mode 100644
+index 0000000..152ae7c
+--- /dev/null
++++ b/V2rayNG/app/src/main/res/values/ic_neong_background.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <color name="ic_neong_background">#110721</color>
++</resources>
 diff --git a/V2rayNG/app/src/main/res/values/strings.xml b/V2rayNG/app/src/main/res/values/strings.xml
-index 2844457..9c91b5c 100644
+index 2844457..be3e3d5 100644
 --- a/V2rayNG/app/src/main/res/values/strings.xml
 +++ b/V2rayNG/app/src/main/res/values/strings.xml
 @@ -1,6 +1,6 @@
@@ -329,7 +1198,33 @@ index 2844457..9c91b5c 100644
      <string name="app_widget_name">Switch</string>
      <string name="app_tile_name">Switch</string>
      <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
-@@ -707,6 +707,7 @@
+@@ -14,7 +14,7 @@
+     <string name="pull_down_to_refresh">Please pull down to refresh!</string>
+ 
+     <!-- Notifications -->
+-    <string name="notification_channel_service">PattNG service</string>
++    <string name="notification_channel_service">neong service</string>
+     <string name="notification_channel_subscription_updates">Subscription updates</string>
+     <string name="notification_channel_connection_checks">Connection checks</string>
+     <string name="notification_action_stop_v2ray">Stop</string>
+@@ -337,8 +337,6 @@
+     <string name="title_source_code">Source code</string>
+     <string name="title_oss_license">Open-source licenses</string>
+     <string name="title_translators">Translators</string>
+-    <string name="title_tg_channel">Telegram channel</string>
+-    <string name="title_donate">Donate</string>
+ 
+     <string name="title_pref_promotion">Promotion</string>
+ 
+@@ -577,7 +575,6 @@
+     <string name="acc_download_file">Download asset files</string>
+     <string name="acc_qr_code">QR code</string>
+     <string name="acc_copy_log">Copy log</string>
+-    <string name="acc_copy_address">Copy %1$s address</string>
+     <string name="acc_clear_log">Clear log</string>
+     <string name="acc_add_rule">Add routing rule</string>
+     <string name="acc_start">Start service</string>
+@@ -707,6 +704,7 @@
      <string name="aether_action_use_settings">Use the settings</string>
      <string name="aether_invalid_command">The command has to name arguments for the Aether core, with the port it listens on after --bind</string>
      <string name="aether_unsupported_abi">The Aether core is not available for this device</string>
@@ -337,6 +1232,46 @@ index 2844457..9c91b5c 100644
      <string name="aether_core_stopped">The Aether core stopped running</string>
      <string name="aether_core_stopped_no_ech_key">The Aether core stopped: ECH is on, but no usable ECH key was found. Without one, the server name would have gone out in the clear.</string>
      <string name="aether_core_stopped_chain_ended">Tor or Psiphon inside the Aether tunnel ended, so the connection was stopped: %1$s</string>
+diff --git a/V2rayNG/app/src/main/res/xml/shortcuts.xml b/V2rayNG/app/src/main/res/xml/shortcuts.xml
+index f774560..1ab05a6 100644
+--- a/V2rayNG/app/src/main/res/xml/shortcuts.xml
++++ b/V2rayNG/app/src/main/res/xml/shortcuts.xml
+@@ -11,7 +11,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScSwitchActivity"
+-            android:targetPackage="com.patterniha.pattng" />
++            android:targetPackage="com.ilioner1.neong" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -25,7 +25,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScScannerActivity"
+-            android:targetPackage="com.patterniha.pattng" />
++            android:targetPackage="com.ilioner1.neong" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -39,7 +39,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScStartActivity"
+-            android:targetPackage="com.patterniha.pattng" />
++            android:targetPackage="com.ilioner1.neong" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+     <shortcut
+@@ -53,7 +53,7 @@
+         <intent
+             android:action="android.intent.action.VIEW"
+             android:targetClass="com.v2ray.ang.ui.shortcut.ScStopActivity"
+-            android:targetPackage="com.patterniha.pattng" />
++            android:targetPackage="com.ilioner1.neong" />
+         <categories android:name="android.shortcut.conversation" />
+     </shortcut>
+ </shortcuts>
 diff --git a/V2rayNG/app/src/test/java/com/v2ray/ang/core/NeongMasqueTest.kt b/V2rayNG/app/src/test/java/com/v2ray/ang/core/NeongMasqueTest.kt
 new file mode 100644
 index 0000000..cd8fab4
