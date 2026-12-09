@@ -4,7 +4,7 @@ use clap::{Parser, ValueEnum};
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     fs::{self, File, OpenOptions},
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener as PortReservation},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -315,7 +315,7 @@ fn load_outbound(content: &str, tag: Option<&str>) -> Result<Value> {
     Ok(outbound)
 }
 
-fn read_peers(content: &str, family: Family, paths: u8) -> Result<Vec<IpAddr>> {
+fn read_peers(content: &str, family: Family, paths: usize) -> Result<Vec<IpAddr>> {
     let mut seen = HashSet::new();
     let mut v4 = Vec::new();
     let mut v6 = Vec::new();
@@ -341,7 +341,7 @@ fn read_peers(content: &str, family: Family, paths: u8) -> Result<Vec<IpAddr>> {
             IpAddr::V6(ip) if (ip.segments()[0] & 0xe000) == 0x2000 => &mut v6,
             _ => bail!("peer list line {} requires a public unicast IP", index + 1),
         };
-        if list.len() < usize::from(paths) && seen.insert(addr) {
+        if list.len() < paths && seen.insert(addr) {
             list.push(addr);
         }
     }
@@ -356,7 +356,7 @@ fn read_peers(content: &str, family: Family, paths: u8) -> Result<Vec<IpAddr>> {
     Ok(peers)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Peer {
     Fixed(IpAddr),
     Discover { ipv6: bool },
@@ -406,6 +406,30 @@ struct Lane {
     peer: Peer,
     aether: u16,
     xray: u16,
+}
+
+fn peer_rotation(catalog: &[IpAddr], lanes: &[Lane], index: usize) -> Vec<Peer> {
+    let selected = lanes[index].peer;
+    let Peer::Fixed(addr) = selected else {
+        return vec![selected];
+    };
+    let family_slots: Vec<_> = lanes
+        .iter()
+        .filter(|lane| matches!(lane.peer, Peer::Fixed(ip) if ip.is_ipv6() == addr.is_ipv6()))
+        .map(|lane| lane.peer)
+        .collect();
+    let offset = family_slots
+        .iter()
+        .position(|&peer| peer == selected)
+        .unwrap();
+    catalog
+        .iter()
+        .copied()
+        .filter(|ip| ip.is_ipv6() == addr.is_ipv6())
+        .skip(offset)
+        .step_by(family_slots.len())
+        .map(Peer::Fixed)
+        .collect()
 }
 
 fn loopback(port: u16) -> SocketAddr {
@@ -548,7 +572,7 @@ fn curl_config_quote(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-async fn probe(args: &Args, lane: Lane, auth: Option<(&str, &str)>) -> Result<bool> {
+async fn probe(args: &Args, lane: Lane, auth: Option<(&str, &str)>) -> Result<Option<f64>> {
     use tokio::io::AsyncWriteExt;
     let mut curl = Command::new("curl");
     curl.args([
@@ -566,9 +590,10 @@ async fn probe(args: &Args, lane: Lane, auth: Option<(&str, &str)>) -> Result<bo
         "--proxy",
     ])
     .arg(format!("socks5h://{}", loopback(lane.xray)))
+    .args(["--write-out", "%{time_starttransfer}"])
     .arg(args.check_url.as_str())
     .stdin(Stdio::piped())
-    .stdout(Stdio::null())
+    .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .kill_on_drop(true);
     let mut child = curl
@@ -582,33 +607,74 @@ async fn probe(args: &Args, lane: Lane, auth: Option<(&str, &str)>) -> Result<bo
                 .await?;
         }
     }
-    Ok(timeout(Duration::from_secs(10), child.wait())
-        .await
-        .is_ok_and(|status| status.is_ok_and(|status| status.success())))
+    let Ok(Ok(output)) = timeout(Duration::from_secs(10), child.wait_with_output()).await else {
+        return Ok(None);
+    };
+    if !output.status.success() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .map(|seconds| seconds * 1000.0))
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Quality {
+    latency: f64,
+    jitter: f64,
+}
+
+fn measure(samples: &VecDeque<f64>) -> Option<Quality> {
+    if samples.len() < 3 {
+        return None;
+    }
+    let mut sorted: Vec<_> = samples.iter().copied().collect();
+    sorted.sort_by(f64::total_cmp);
+    Some(Quality {
+        latency: sorted[sorted.len() / 2],
+        jitter: sorted[sorted.len() - 1] - sorted[0],
+    })
+}
+
+fn stable(quality: Quality) -> bool {
+    quality.jitter <= (quality.latency * 0.15).max(15.0)
 }
 
 async fn monitor(
     args: std::sync::Arc<Args>,
-    lane: Lane,
-    ready: watch::Sender<bool>,
+    mut lane: Lane,
+    ready: watch::Sender<Option<Quality>>,
     auth: Option<std::sync::Arc<(String, String)>>,
+    rotation: Vec<Peer>,
+    load: Arc<Load>,
+    stagger: usize,
 ) -> Result<()> {
-    let label = lane.peer.label();
-    let state = args.state.join(label.replace(':', "_"));
     let timeout_secs = if matches!(lane.peer, Peer::Discover { .. }) {
         95
     } else {
         40
     };
-    directory(&state)?;
     let auth = auth
         .as_deref()
         .map(|(user, password)| (user.as_str(), password.as_str()));
     let mut transport = args.transport.initial();
+    let mut index = 0;
+    let mut attempts = 0;
+    sleep(Duration::from_millis(stagger as u64 * 250)).await;
     loop {
+        lane.peer = rotation[index];
+        let label = lane.peer.label();
+        let state = args.state.join(label.replace(':', "_"));
+        directory(&state)?;
         eprintln!("{label} trying MASQUE {}", &transport[2..]);
         let mut child = start_aether(&args, lane, &state, transport)?;
-        let mut last = false;
+        let mut samples = VecDeque::with_capacity(5);
+        let mut last_stable = false;
+        let start = Instant::now();
+        let mut rotate_now = false;
         let mut last_success = Instant::now();
         loop {
             let result = tokio::select! {
@@ -618,18 +684,12 @@ async fn monitor(
                 }
                 result = probe(&args, lane, auth) => result?,
             };
-            if result != last {
-                eprintln!(
-                    "{} {} ({})",
-                    label,
-                    if result { "ready" } else { "unavailable" },
-                    &transport[2..]
-                );
-                ready.send_replace(result);
-                last = result;
-            }
-            if result {
+            if let Some(value) = result {
                 last_success = Instant::now();
+                if samples.len() == 5 {
+                    samples.pop_front();
+                }
+                samples.push_back(value);
             } else if last_success.elapsed() >= Duration::from_secs(timeout_secs) {
                 eprintln!(
                     "{} restarting Aether after consecutive failed checks",
@@ -637,8 +697,35 @@ async fn monitor(
                 );
                 child.kill().await?;
                 break;
+            } else {
+                samples.clear();
             }
-            let delay = if result { 10 } else { 4 };
+            let quality = measure(&samples).filter(|q| stable(*q));
+            if quality.is_some() != last_stable {
+                if let Some(q) = quality {
+                    eprintln!(
+                        "{label} ready ({}) response={:.0}ms spread={:.0}ms",
+                        &transport[2..],
+                        q.latency,
+                        q.jitter
+                    );
+                } else {
+                    eprintln!("{label} unavailable or unstable; continuing checks");
+                }
+                last_stable = quality.is_some();
+            }
+            let retest = if quality.is_some() {
+                180 + stagger as u64 * 7
+            } else {
+                65
+            };
+            rotate_now |= rotation.len() > 1 && start.elapsed() >= Duration::from_secs(retest);
+            ready.send_replace(if rotate_now { None } else { quality });
+            if rotate_now && load.active.load(Ordering::Relaxed) == 0 {
+                child.kill().await?;
+                break;
+            }
+            let delay = if quality.is_some() { 10 } else { 4 };
             tokio::select! {
                 exit = child.wait() => {
                     eprintln!("{label} Aether exited: {}", exit?);
@@ -647,17 +734,47 @@ async fn monitor(
                 _ = sleep(Duration::from_secs(delay)) => {}
             }
         }
-        ready.send_replace(false);
-        transport = args.transport.next(transport);
+        ready.send_replace(None);
+        attempts += 1;
+        if rotation.len() > 1
+            && (rotate_now
+                || attempts
+                    >= if matches!(args.transport, Transport::Auto) {
+                        2
+                    } else {
+                        1
+                    })
+        {
+            index = (index + 1) % rotation.len();
+            attempts = 0;
+            transport = args.transport.initial();
+        } else {
+            transport = args.transport.next(transport);
+        }
         sleep(Duration::from_secs(4)).await;
     }
 }
 
-fn healthy_indices(lanes: &[(Lane, watch::Receiver<bool>)]) -> Vec<usize> {
-    let mut healthy: Vec<_> = lanes
+fn healthy_indices(lanes: &[(Lane, watch::Receiver<Option<Quality>>)]) -> Vec<usize> {
+    let measured: Vec<_> = lanes
         .iter()
         .enumerate()
-        .filter_map(|(index, (_, ready))| (*ready.borrow()).then_some(index))
+        .filter_map(|(index, (_, ready))| {
+            ready
+                .borrow()
+                .filter(|q| stable(*q))
+                .map(|q| (index, q.latency))
+        })
+        .collect();
+    let best = measured
+        .iter()
+        .map(|(_, latency)| *latency)
+        .fold(f64::INFINITY, f64::min);
+    let mut healthy: Vec<_> = measured
+        .into_iter()
+        .filter_map(|(index, latency)| {
+            (latency <= best + (best * 0.20).clamp(10.0, 30.0)).then_some(index)
+        })
         .collect();
     if healthy.iter().any(|index| lanes[*index].0.peer.ipv6()) {
         healthy.retain(|index| lanes[*index].0.peer.ipv6());
@@ -745,8 +862,14 @@ async fn copy_direction(
     }
 }
 
-async fn connect_lane(mut client: TcpStream, targets: Vec<(SocketAddr, Arc<Load>)>) {
-    for (target, load) in targets {
+async fn connect_lane(
+    mut client: TcpStream,
+    targets: Vec<(SocketAddr, Arc<Load>, watch::Receiver<Option<Quality>>)>,
+) {
+    for (target, load, ready) in targets {
+        if ready.borrow().is_none() {
+            continue;
+        }
         load.active.fetch_add(1, Ordering::Relaxed);
         let _connection = ActiveConnection(&load.active);
         if let Ok(Ok(mut proxy)) = timeout(Duration::from_secs(2), TcpStream::connect(target)).await
@@ -789,12 +912,18 @@ fn credentials(args: &Args) -> Result<Option<(String, String)>> {
 
 async fn run(args: Args) -> Result<()> {
     let outbound = load_outbound(&fs::read_to_string(&args.config)?, args.tag.as_deref())?;
-    let peers = read_peers(&fs::read_to_string(&args.peers)?, args.family, args.paths)?;
+    let peer_list = fs::read_to_string(&args.peers)?;
+    let catalog = read_peers(&peer_list, args.family, usize::MAX)?;
+    let peers = read_peers(&peer_list, args.family, usize::from(args.paths))?;
     let peers = candidates(peers, args.family, args.discover);
     let auth = credentials(&args)?.map(std::sync::Arc::new);
     if args.validate {
         let v6 = peers.iter().filter(|peer| peer.ipv6()).count();
-        println!("Valid input. IPv6: {v6}. IPv4: {}.", peers.len() - v6);
+        println!(
+            "Valid input. {} fixed candidates. IPv6 slots: {v6}. IPv4 slots: {}.",
+            catalog.len(),
+            peers.len() - v6
+        );
         return Ok(());
     }
     if !matches!(args.check_url.scheme(), "http" | "https") || args.listen.port() == 0 {
@@ -863,15 +992,24 @@ async fn run(args: Args) -> Result<()> {
         .spawn()?;
     let mut monitors = JoinSet::new();
     let mut active = Vec::new();
-    for lane in lanes {
-        let (tx, rx) = watch::channel(false);
-        monitors.spawn(monitor(args.clone(), lane, tx, auth.clone()));
+    let loads: Vec<_> = (0..lanes.len())
+        .map(|_| Arc::new(Load::default()))
+        .collect();
+    for (index, &lane) in lanes.iter().enumerate() {
+        let (tx, rx) = watch::channel(None);
+        let rotation = peer_rotation(&catalog, &lanes, index);
+        monitors.spawn(monitor(
+            args.clone(),
+            lane,
+            tx,
+            auth.clone(),
+            rotation,
+            loads[index].clone(),
+            index,
+        ));
         active.push((lane, rx));
     }
     let mut clients = JoinSet::new();
-    let loads: Vec<_> = (0..active.len())
-        .map(|_| Arc::new(Load::default()))
-        .collect();
     let mut rates: Vec<_> = (0..active.len()).map(|_| PathRates::default()).collect();
     let mut samples = interval(Duration::from_secs(1));
     samples.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -908,7 +1046,9 @@ async fn run(args: Args) -> Result<()> {
                         .fold(262144.0_f64, f64::max);
                     let cost = |i: usize| (loads[i].active.load(Ordering::Relaxed) + 1) as f64 / rates[i].weight(baseline);
                     choices.sort_by(|&left, &right| cost(left).total_cmp(&cost(right)));
-                    let targets = choices.into_iter().map(|index| (loopback(active[index].0.xray), loads[index].clone())).collect();
+                    let targets = choices.into_iter().map(|index| (
+                        loopback(active[index].0.xray), loads[index].clone(), active[index].1.clone(),
+                    )).collect();
                     clients.spawn(connect_lane(client, targets));
                 }
             }
@@ -996,17 +1136,65 @@ mod tests {
         )
         .unwrap();
         let lanes = assign_ports(candidates(peers, Family::Auto, true)).unwrap();
-        let (tx6, rx6) = watch::channel(false);
-        let (_tx4, rx4) = watch::channel(true);
-        let (auto6, rx_auto6) = watch::channel(false);
+        let good = Some(Quality {
+            latency: 100.0,
+            jitter: 5.0,
+        });
+        let (tx6, rx6) = watch::channel(None);
+        let (_tx4, rx4) = watch::channel(good);
+        let (auto6, rx_auto6) = watch::channel(None);
         let active = [(lanes[0], rx6), (lanes[1], rx4), (lanes[2], rx_auto6)];
         assert_eq!(healthy_indices(&active), vec![1]);
-        auto6.send_replace(true);
+        auto6.send_replace(good);
         assert_eq!(healthy_indices(&active), vec![2]);
-        tx6.send_replace(true);
+        tx6.send_replace(good);
         assert_eq!(healthy_indices(&active), vec![0]);
     }
 
+    #[test]
+    fn chooses_close_stable_paths_and_replaces_degraded_paths() {
+        let catalog = read_peers(include_str!("../peers"), Family::V4, 6).unwrap();
+        let lanes = assign_ports(candidates(catalog, Family::V4, false)).unwrap();
+        let quality = [
+            (100.0, 3.0),
+            (105.0, 7.0),
+            (110.0, 6.0),
+            (400.0, 5.0),
+            (500.0, 10.0),
+            (102.0, 80.0),
+        ];
+        let (senders, active): (Vec<_>, Vec<_>) = lanes
+            .into_iter()
+            .zip(quality)
+            .map(|(lane, (latency, jitter))| {
+                let (sender, receiver) = watch::channel(Some(Quality { latency, jitter }));
+                (sender, (lane, receiver))
+            })
+            .unzip();
+        assert_eq!(healthy_indices(&active), vec![0, 1, 2]);
+        senders[0].send_replace(None);
+        senders[5].send_replace(measure(&VecDeque::from([103.0, 105.0, 104.0])));
+        assert_eq!(healthy_indices(&active), vec![1, 2, 5]);
+    }
+
+    #[test]
+    fn sweep_covers_the_entire_catalog_without_shared_fixed_candidates() {
+        let list = include_str!("../peers");
+        let catalog = read_peers(list, Family::Auto, usize::MAX).unwrap();
+        let initial = read_peers(list, Family::Auto, 2).unwrap();
+        let lanes = assign_ports(candidates(initial, Family::Auto, true)).unwrap();
+        let mut visited = HashSet::new();
+        for index in 0..lanes.len() {
+            let rotation = peer_rotation(&catalog, &lanes, index);
+            assert_eq!(rotation[0], lanes[index].peer);
+            for peer in rotation {
+                if let Peer::Fixed(addr) = peer {
+                    assert!(visited.insert(addr));
+                }
+            }
+        }
+        assert_eq!(visited, catalog.into_iter().collect());
+    }
     #[test]
     fn routes_use_only_aether_and_reject_unhandled_flows() {
         let outbound = json!({"protocol":"vless","streamSettings":{"security":"tls"}});

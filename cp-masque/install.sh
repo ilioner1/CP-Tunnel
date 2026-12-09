@@ -44,9 +44,11 @@ else
 fi
 
 peers="$bundle/peers"
-[[ ! -s $etc/peers ]] || peers="$etc/peers"
 if [[ -n ${CP_MASQUE_PEERS:-} ]]; then
     peers=$CP_MASQUE_PEERS
+elif [[ -s $etc/peers ]]; then
+    awk '!seen[$0]++' "$bundle/peers" "$etc/peers" > "$work/peers"
+    peers="$work/peers"
 fi
 "$bundle/cp-masque" "$work/profile" --validate --peers "$peers" --paths "$paths" --discover
 

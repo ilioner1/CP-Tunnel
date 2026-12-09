@@ -1,14 +1,14 @@
 name: CP MASQUE Rust release
 on:
   push:
-    branches: [cp-masque-rust-v0.2.5]
+    branches: [cp-masque-rust-v0.2.6]
     paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
 
 permissions:
   contents: write
 
 concurrency:
-  group: cp-masque-v0.2.5
+  group: cp-masque-v0.2.6
   cancel-in-progress: false
 
 jobs:
@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create cp-masque-v0.2.5 \
+          gh release create cp-masque-v0.2.6 \
             cp-masque-linux-amd64.tar.gz SHA256SUMS \
-            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.5" \
-            --notes "Adaptive per-connection path selection with up to 30 paths across both address families. See cp-masque/README.md for requirements and setup."
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.6" \
+            --notes "Continuous gateway health checks and catalog rotation with latency and jitter based path selection. See cp-masque/README.md for requirements and setup."
