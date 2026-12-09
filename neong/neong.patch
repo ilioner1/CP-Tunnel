@@ -1,5 +1,5 @@
 diff --git a/V2rayNG/app/build.gradle.kts b/V2rayNG/app/build.gradle.kts
-index 5bdca2e..d290680 100644
+index 5bdca2e..e7fe45b 100644
 --- a/V2rayNG/app/build.gradle.kts
 +++ b/V2rayNG/app/build.gradle.kts
 @@ -20,11 +20,11 @@ android {
@@ -12,8 +12,8 @@ index 5bdca2e..d290680 100644
          targetSdk = 37
 -        versionCode = 765
 -        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "2.4.5"
-+        versionCode = 767
-+        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "0.1.2"
++        versionCode = 768
++        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "0.1.3"
  
          val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
          splits {
@@ -67,7 +67,7 @@ index c3e0eee..d21856e 100644
      </shortcut>
  </shortcuts>
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
-index 8ee21bc..2a46787 100644
+index 8ee21bc..d3f49a7 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
 +++ b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
 @@ -159,27 +159,13 @@ object AppConfig {
@@ -77,12 +77,12 @@ index 8ee21bc..2a46787 100644
 -    const val APP_URL = "$GITHUB_URL/patterniha/PattNG"
 -    const val APP_API_URL = "https://api.github.com/repos/patterniha/PattNG/releases"
 +    const val APP_URL = "$GITHUB_URL/ilioner1/CP-Tunnel"
-+    const val APP_SOURCE_URL = "$APP_URL/tree/neong-v0.1.2/neong"
++    const val APP_SOURCE_URL = "$APP_URL/tree/neong-v0.1.3/neong"
 +    const val APP_API_URL = "https://api.github.com/repos/ilioner1/CP-Tunnel/releases"
      const val APP_ISSUES_URL = "$APP_URL/issues"
      const val AETHER_URL = "$GITHUB_URL/CluvexStudio/aether"
 -    const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
-+    const val APP_WIKI_MODE = "$APP_URL/tree/neong-v0.1.2/neong"
++    const val APP_WIKI_MODE = "$APP_URL/tree/neong-v0.1.3/neong"
      const val APP_PRIVACY_POLICY = "$GITHUB_RAW_URL/2dust/v2rayNG/master/CR.md"
 -    const val APP_PROMOTION_URL = "aHR0cHM6Ly85LjIzNDQ1Ni54eXovYWJjLmh0bWw="
 -    const val TG_CHANNEL_URL = "https://t.me/patt_channel_x"
@@ -691,6 +691,19 @@ index 33ec16a..43aad16 100644
      fun openPrivacyPolicyUrl(context: Context) {
          Utils.openUri(context, AppConfig.APP_PRIVACY_POLICY)
      }
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/LogcatViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/LogcatViewModel.kt
+index 9ff04c0..d1f8ce9 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/LogcatViewModel.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/LogcatViewModel.kt
+@@ -99,7 +99,7 @@ class LogcatViewModel(application: Application) : BaseViewModel(application) {
+                 shareDir.listFiles()?.forEach { it.delete() }
+ 
+                 val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+-                val logFile = File(shareDir, "PattNG_logcat_$timestamp.txt")
++                val logFile = File(shareDir, "neong_logcat_$timestamp.txt")
+                 logFile.writeText(logText, Charsets.UTF_8)
+ 
+                 val uri = FileProvider.getUriForFile(
 diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
 index 87aa4e8..eb6e645 100644
 --- a/V2rayNG/app/src/main/java/com/v2ray/ang/vm/MainViewModel.kt
@@ -706,6 +719,42 @@ index 87aa4e8..eb6e645 100644
                  // Handled by Activity via its onAction lambda
              }
          }
+diff --git a/V2rayNG/app/src/main/res/drawable/ic_stat_direct.xml b/V2rayNG/app/src/main/res/drawable/ic_stat_direct.xml
+new file mode 100644
+index 0000000..38164dc
+--- /dev/null
++++ b/V2rayNG/app/src/main/res/drawable/ic_stat_direct.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF"
++        android:pathData="M4,18 L4,4 L7,4 L17,14 L17,4 L20,4 L20,18 L17,18 L7,8 L7,18 Z M4,20 L20,20 L20,22 L4,22 Z" />
++</vector>
+diff --git a/V2rayNG/app/src/main/res/drawable/ic_stat_name.xml b/V2rayNG/app/src/main/res/drawable/ic_stat_name.xml
+new file mode 100644
+index 0000000..1d1ef68
+--- /dev/null
++++ b/V2rayNG/app/src/main/res/drawable/ic_stat_name.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF"
++        android:pathData="M4,18 L4,4 L7,4 L17,14 L17,4 L20,4 L20,18 L17,18 L7,8 L7,18 Z" />
++</vector>
+diff --git a/V2rayNG/app/src/main/res/drawable/ic_stat_proxy.xml b/V2rayNG/app/src/main/res/drawable/ic_stat_proxy.xml
+new file mode 100644
+index 0000000..1f11fa6
+--- /dev/null
++++ b/V2rayNG/app/src/main/res/drawable/ic_stat_proxy.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
++    <path android:fillColor="#FFFFFFFF"
++        android:pathData="M4,18 L4,4 L7,4 L17,14 L17,4 L20,4 L20,18 L17,18 L7,8 L7,18 Z M10,20 L14,20 L14,22 L10,22 Z" />
++</vector>
 diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml
 index c20725d..a41f8be 100644
 --- a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_banner.xml
@@ -727,10 +776,10 @@ index c20725d..a41f8be 100644
 +        android:width="160dp" android:height="160dp" android:gravity="center" />
 +</layer-list>
 diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
-index 95f90d2..541923b 100644
+index 95f90d2..ef90e75 100644
 --- a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
 +++ b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher.xml
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,8 @@
  <?xml version="1.0" encoding="utf-8"?>
  <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
 -    <background android:drawable="@mipmap/ic_launcher_bg" />
@@ -742,6 +791,7 @@ index 95f90d2..541923b 100644
 +    <foreground>
 +        <inset android:drawable="@drawable/ic_neong_logo" android:inset="14%" />
 +    </foreground>
++    <monochrome android:drawable="@drawable/ic_stat_name" />
 +</adaptive-icon>
 diff --git a/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml b/V2rayNG/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml
 index 6e8a9f3..541923b 100644
