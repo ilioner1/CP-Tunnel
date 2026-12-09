@@ -1,14 +1,14 @@
 name: CP MASQUE Rust release
 on:
   push:
-    branches: [cp-masque-rust-v0.2.4]
+    branches: [cp-masque-rust-v0.2.5]
     paths: ['cp-masque/**', '.github/workflows/cp-masque-release.yml']
 
 permissions:
   contents: write
 
 concurrency:
-  group: cp-masque-v0.2.4
+  group: cp-masque-v0.2.5
   cancel-in-progress: false
 
 jobs:
@@ -38,6 +38,7 @@ jobs:
           profile=$work/profile
           port=11990
           transport=auto
+          paths=4
           sed -n '/^cat > .*<<UNIT$/,/^UNIT$/p' install.sh > "$work/render-unit.sh"
           source "$work/render-unit.sh"
           grep -F '${CREDENTIALS_DIRECTORY}/profile --peers ${CREDENTIALS_DIRECTORY}/peers' "$work/$unit"
@@ -54,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create cp-masque-v0.2.4 \
+          gh release create cp-masque-v0.2.5 \
             cp-masque-linux-amd64.tar.gz SHA256SUMS \
-            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.4" \
-            --notes "Uses the Aether build packaged by PattN and adds native discovery alongside fixed peers. See cp-masque/README.md for requirements and setup."
+            --target "$GITHUB_SHA" --title "CP MASQUE v0.2.5" \
+            --notes "Adaptive per-connection path selection with up to 30 paths across both address families. See cp-masque/README.md for requirements and setup."

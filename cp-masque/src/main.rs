@@ -10,16 +10,20 @@ use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::{
+        atomic::{AtomicU64, AtomicUsize, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use tokio::{
-    io::copy_bidirectional,
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{TcpListener, TcpStream},
     process::{Child, Command},
     signal::unix::{signal, SignalKind},
     sync::watch,
     task::JoinSet,
-    time::{sleep, timeout, Instant},
+    time::{interval, sleep, timeout, Instant, MissedTickBehavior},
 };
 use url::Url;
 
@@ -87,7 +91,7 @@ struct Args {
     #[arg(long, default_value_t = 443, value_parser = clap::value_parser!(u16).range(1..))]
     peer_port: u16,
     /// Maximum concurrent candidate peers per family.
-    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=8))]
+    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u8).range(1..=30))]
     paths: u8,
     #[arg(long, value_enum, default_value = "auto")]
     family: Family,
@@ -376,7 +380,18 @@ impl Peer {
 }
 
 fn candidates(fixed: Vec<IpAddr>, family: Family, discover: bool) -> Vec<Peer> {
-    let mut peers: Vec<_> = fixed.into_iter().map(Peer::Fixed).collect();
+    let reserved = if !discover {
+        0
+    } else if matches!(family, Family::Auto) {
+        2
+    } else {
+        1
+    };
+    let mut peers: Vec<_> = fixed
+        .into_iter()
+        .take(30 - reserved)
+        .map(Peer::Fixed)
+        .collect();
     if discover && !matches!(family, Family::V4) {
         peers.push(Peer::Discover { ipv6: true });
     }
@@ -656,11 +671,92 @@ fn healthy_indices(lanes: &[(Lane, watch::Receiver<bool>)]) -> Vec<usize> {
     healthy
 }
 
-async fn connect_lane(mut client: TcpStream, targets: Vec<SocketAddr>) {
-    for target in targets {
+#[derive(Default)]
+struct Load {
+    active: AtomicUsize,
+    upload: AtomicU64,
+    download: AtomicU64,
+}
+
+#[derive(Default)]
+struct PathRates {
+    upload: f64,
+    download: f64,
+    idle_intervals: u8,
+}
+
+impl PathRates {
+    fn sample(&mut self, load: &Load) {
+        fn update(rate: &mut f64, bytes: u64) {
+            if bytes >= 65536 {
+                let sample = bytes as f64;
+                *rate = if *rate == 0.0 {
+                    sample
+                } else {
+                    0.75 * *rate + 0.25 * sample
+                };
+            }
+        }
+        let up = load.upload.swap(0, Ordering::Relaxed);
+        let down = load.download.swap(0, Ordering::Relaxed);
+        if up.max(down) >= 65536 {
+            self.idle_intervals = 0;
+            update(&mut self.upload, up);
+            update(&mut self.download, down);
+        } else {
+            self.idle_intervals = self.idle_intervals.saturating_add(1);
+            if self.idle_intervals >= 30 {
+                *self = Self::default();
+            }
+        }
+    }
+
+    fn weight(&self, baseline: f64) -> f64 {
+        let measured = self.upload.max(self.download);
+        if measured == 0.0 {
+            baseline
+        } else {
+            measured.clamp(baseline / 4.0, baseline * 4.0)
+        }
+    }
+}
+
+struct ActiveConnection<'a>(&'a AtomicUsize);
+
+impl Drop for ActiveConnection<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+async fn copy_direction(
+    reader: &mut (impl AsyncRead + Unpin),
+    writer: &mut (impl AsyncWrite + Unpin),
+    counter: &AtomicU64,
+) -> std::io::Result<()> {
+    let mut buffer = vec![0; 32768];
+    loop {
+        let count = reader.read(&mut buffer).await?;
+        if count == 0 {
+            return writer.shutdown().await;
+        }
+        writer.write_all(&buffer[..count]).await?;
+        counter.fetch_add(count as u64, Ordering::Relaxed);
+    }
+}
+
+async fn connect_lane(mut client: TcpStream, targets: Vec<(SocketAddr, Arc<Load>)>) {
+    for (target, load) in targets {
+        load.active.fetch_add(1, Ordering::Relaxed);
+        let _connection = ActiveConnection(&load.active);
         if let Ok(Ok(mut proxy)) = timeout(Duration::from_secs(2), TcpStream::connect(target)).await
         {
-            let _ = copy_bidirectional(&mut client, &mut proxy).await;
+            let (mut client_rx, mut client_tx) = client.split();
+            let (mut proxy_rx, mut proxy_tx) = proxy.split();
+            let _ = tokio::try_join!(
+                copy_direction(&mut client_rx, &mut proxy_tx, &load.upload),
+                copy_direction(&mut proxy_rx, &mut client_tx, &load.download),
+            );
             return;
         }
     }
@@ -694,9 +790,10 @@ fn credentials(args: &Args) -> Result<Option<(String, String)>> {
 async fn run(args: Args) -> Result<()> {
     let outbound = load_outbound(&fs::read_to_string(&args.config)?, args.tag.as_deref())?;
     let peers = read_peers(&fs::read_to_string(&args.peers)?, args.family, args.paths)?;
+    let peers = candidates(peers, args.family, args.discover);
     let auth = credentials(&args)?.map(std::sync::Arc::new);
     if args.validate {
-        let v6 = peers.iter().filter(|peer| peer.is_ipv6()).count();
+        let v6 = peers.iter().filter(|peer| peer.ipv6()).count();
         println!("Valid input. IPv6: {v6}. IPv4: {}.", peers.len() - v6);
         return Ok(());
     }
@@ -715,7 +812,7 @@ async fn run(args: Args) -> Result<()> {
     let listener = TcpListener::bind(args.listen)
         .await
         .context("could not bind SOCKS5 listener")?;
-    let lanes = assign_ports(candidates(peers, args.family, args.discover))?;
+    let lanes = assign_ports(peers)?;
     let temporary = tempfile::tempdir()?;
     let config = temporary.path().join("xray.json");
     let file = File::options()
@@ -772,6 +869,12 @@ async fn run(args: Args) -> Result<()> {
         active.push((lane, rx));
     }
     let mut clients = JoinSet::new();
+    let loads: Vec<_> = (0..active.len())
+        .map(|_| Arc::new(Load::default()))
+        .collect();
+    let mut rates: Vec<_> = (0..active.len()).map(|_| PathRates::default()).collect();
+    let mut samples = interval(Duration::from_secs(1));
+    samples.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut cursor = 0usize;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -791,6 +894,9 @@ async fn run(args: Args) -> Result<()> {
                 bail!("MASQUE lane supervisor stopped");
             }
             _ = clients.join_next(), if !clients.is_empty() => {}
+            _ = samples.tick() => {
+                for (rate, load) in rates.iter_mut().zip(&loads) { rate.sample(load); }
+            }
             incoming = listener.accept(), if clients.len() < 1024 => {
                 let (client, _) = incoming?;
                 let mut choices = healthy_indices(&active);
@@ -798,7 +904,11 @@ async fn run(args: Args) -> Result<()> {
                     let rotation = cursor % choices.len();
                     choices.rotate_left(rotation);
                     cursor = cursor.wrapping_add(1);
-                    let targets = choices.into_iter().map(|index| loopback(active[index].0.xray)).collect();
+                    let baseline = choices.iter().map(|&i| rates[i].upload.max(rates[i].download))
+                        .fold(262144.0_f64, f64::max);
+                    let cost = |i: usize| (loads[i].active.load(Ordering::Relaxed) + 1) as f64 / rates[i].weight(baseline);
+                    choices.sort_by(|&left, &right| cost(left).total_cmp(&cost(right)));
+                    let targets = choices.into_iter().map(|index| (loopback(active[index].0.xray), loads[index].clone())).collect();
                     clients.spawn(connect_lane(client, targets));
                 }
             }
@@ -818,6 +928,26 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_rates_distinguish_active_transfers_and_expire_when_idle() {
+        let load = Load::default();
+        let mut rates = PathRates::default();
+        load.upload.store(1000, Ordering::Relaxed);
+        load.download.store(2_000_000, Ordering::Relaxed);
+        rates.sample(&load);
+        assert_eq!(rates.upload, 0.0);
+        assert_eq!(rates.download, 2_000_000.0);
+        assert!(rates.weight(1_000_000.0) > PathRates::default().weight(1_000_000.0));
+        for _ in 0..30 {
+            rates.sample(&load);
+        }
+        assert_eq!(rates.download, 0.0);
+        let fixed = (1..=30)
+            .map(|i| IpAddr::V4(Ipv4Addr::new(8, 8, 8, i)))
+            .collect();
+        assert_eq!(candidates(fixed, Family::Auto, true).len(), 30);
+    }
 
     #[test]
     fn share_links_preserve_transport_and_use_the_configured_carrier() {

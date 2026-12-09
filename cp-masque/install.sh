@@ -20,9 +20,11 @@ etc=/etc/cp-masque-standalone
 unit=cp-masque-standalone.service
 port=${CP_MASQUE_SOCKS_PORT:-10990}
 transport=${CP_MASQUE_TRANSPORT:-auto}
+paths=${CP_MASQUE_PATHS:-4}
 profile="$etc/profile"
 [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) || { echo 'Invalid SOCKS port.' >&2; exit 1; }
 case "$transport" in auto|h2|h3) ;; *) echo 'Invalid MASQUE transport.' >&2; exit 1;; esac
+[[ $paths =~ ^[1-9][0-9]?$ ]] && (( paths <= 30 )) || { echo 'CP_MASQUE_PATHS must be 1 to 30.' >&2; exit 1; }
 (( $# <= 1 )) || { echo 'Usage: install.sh [path-to-profile]' >&2; exit 1; }
 
 exec 9>/run/lock/cp-masque-standalone.install.lock
@@ -43,7 +45,10 @@ fi
 
 peers="$bundle/peers"
 [[ ! -s $etc/peers ]] || peers="$etc/peers"
-"$bundle/cp-masque" "$work/profile" --validate --peers "$peers"
+if [[ -n ${CP_MASQUE_PEERS:-} ]]; then
+    peers=$CP_MASQUE_PEERS
+fi
+"$bundle/cp-masque" "$work/profile" --validate --peers "$peers" --paths "$paths" --discover
 
 fetch() {
     local url=$1 hash=$2 filename=$3
@@ -92,7 +97,7 @@ UMask=0077
 LoadCredential=profile:$profile
 LoadCredential=peers:$etc/peers
 Environment=XRAY_LOCATION_ASSET=$app
-ExecStart=$app/cp-masque \${CREDENTIALS_DIRECTORY}/profile --peers \${CREDENTIALS_DIRECTORY}/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport --paths 4 --discover
+ExecStart=$app/cp-masque \${CREDENTIALS_DIRECTORY}/profile --peers \${CREDENTIALS_DIRECTORY}/peers --aether $app/aether --xray $app/xray --sing-box $app/sing-box --state /var/lib/cp-masque-standalone --listen 127.0.0.1:$port --transport $transport --paths $paths --discover
 Restart=on-failure
 RestartSec=5s
 NoNewPrivileges=yes
