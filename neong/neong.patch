@@ -1,0 +1,322 @@
+diff --git a/V2rayNG/app/build.gradle.kts b/V2rayNG/app/build.gradle.kts
+index 5bdca2e..16fce55 100644
+--- a/V2rayNG/app/build.gradle.kts
++++ b/V2rayNG/app/build.gradle.kts
+@@ -20,11 +20,11 @@ android {
+     ndkVersion = providers.gradleProperty("NDK_VERSION").getOrElse("30.0.16248370")
+ 
+     defaultConfig {
+-        applicationId = "com.patterniha.pattng"
++        applicationId = "com.ilioner1.neong"
+         minSdk = 29
+         targetSdk = 37
+         versionCode = 765
+-        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "2.4.5"
++        versionName = providers.gradleProperty("pattngVersion").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0"
+ 
+         val abiFilterList = providers.gradleProperty("ABI_FILTERS").orNull?.split(';')
+         splits {
+@@ -147,7 +147,7 @@ androidComponents {
+                 // PattNG: GitHub lists a release's files by name, and a version starts with a digit, which sorts
+                 // before "fdroid": the F-Droid files come after the others. The app's update check finds its file
+                 // by "fdroid" and the ABI anywhere in the name, see UpdateCheckerManager.getDownloadUrl.
+-                if (isFdroid) "PattNG_fdroid_${versionName}_${abi}.apk" else "PattNG_${versionName}_${abi}.apk"
++                if (isFdroid) "neong_fdroid_${versionName}_${abi}.apk" else "neong_${versionName}_${abi}.apk"
+             })
+ 
+             val abiVersionCode = abiVersionCodes[abi] ?: return@forEach
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
+index 8ee21bc..1b7bd88 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/AppConfig.kt
+@@ -160,7 +160,7 @@ object AppConfig {
+     const val GITHUB_DOWNLOAD_URL = "$GITHUB_URL/%s/releases/latest/download"
+     const val ANDROID_PACKAGE_NAME_LIST_URL = "$GITHUB_RAW_URL/2dust/androidpackagenamelist/master/proxy.txt"
+     const val APP_URL = "$GITHUB_URL/patterniha/PattNG"
+-    const val APP_API_URL = "https://api.github.com/repos/patterniha/PattNG/releases"
++    const val APP_API_URL = "https://api.github.com/repos/ilioner1/CP-Tunnel/releases"
+     const val APP_ISSUES_URL = "$APP_URL/issues"
+     const val AETHER_URL = "$GITHUB_URL/CluvexStudio/aether"
+     const val APP_WIKI_MODE = "$APP_URL/wiki/Mode"
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt
+index 78f3e49..d4d59c4 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCore.kt
+@@ -27,7 +27,11 @@ import java.security.MessageDigest
+  * arguments are one core, which is how one process comes to serve several outbounds, as long as
+  * they dial out through the same [exit] as well: a process dials out through one.
+  */
+-data class AetherCore(val arguments: List<String>, val exit: AetherExit = AetherExit.PLAIN) {
++data class AetherCore(
++    val arguments: List<String>,
++    val exit: AetherExit = AetherExit.PLAIN,
++    val neongAutomatic: Boolean = false,
++) {
+ 
+     /**
+      * The loopback port the app dials: Psiphon's or Tor's listener when one of them runs inside the
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCoreManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCoreManager.kt
+index 9d5ae99..77c0c42 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCoreManager.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/AetherCoreManager.kt
+@@ -1005,12 +1005,13 @@ object AetherCoreManager {
+         val appContext = context.applicationContext
+         var logLevel = coreLogLevel(MmkvManager.decodeSettingsString(AppConfig.PREF_LOGLEVEL))
+         // The ready word is an info line; a quieter setting must not leave a Psiphon session waiting for it.
+-        if (readyNeedsWord(core.arguments) && logLevel !in infoLevels) logLevel = DEFAULT_LOG_LEVEL
++        if ((core.neongAutomatic || readyNeedsWord(core.arguments)) && logLevel !in infoLevels) logLevel = DEFAULT_LOG_LEVEL
+         val arguments = withLogLevel(core.arguments, logLevel)
+         val next = Session(
+             core.port,
+             arguments,
+-            needsWord = readyNeedsWord(arguments) && showsInfo(arguments),
++            needsWord = core.neongAutomatic || readyNeedsWord(arguments) && showsInfo(arguments),
++            neongAttempts = if (core.neongAutomatic) NeongMasque.attempts(context, arguments) else emptyList(),
+             context = appContext,
+             onExit = onExit,
+         )
+@@ -1691,15 +1692,22 @@ object AetherCoreManager {
+         }
+         if (session !== target) return
+         reapStale(context, listenerAddressOf(arguments))
++        val attempt = target.neongAttempts.getOrNull(target.neongIndex) ?: arguments
+         val process = try {
+-            startProcess(context, arguments, markSession = true, exitKey = exitKey)
++            startProcess(context, attempt, markSession = true, exitKey = exitKey)
+         } catch (e: IOException) {
+             LogUtil.e(AppConfig.TAG, "AetherCore: failed to launch the core", e)
+             if (release(target)) target.onExit()
+             return
+         }
+         target.process = process
+-        thread(name = "aether-core-output", isDaemon = true) { watch(target, process) }
++        thread(name = "aether-core-output", isDaemon = true) { watch(target, process, exitKey) }
++        if (target.neongAttempts.isNotEmpty()) {
++            thread(name = "neong-masque-deadline", isDaemon = true) {
++                if (!process.waitFor(NeongMasque.ATTEMPT_SECONDS, TimeUnit.SECONDS) &&
++                    session === target && target.process === process && !target.wordSeen) process.destroy()
++            }
++        }
+     }
+ 
+     private fun forward(process: Process, source: String, onOutput: (String) -> Unit, output: Channel<String>) {
+@@ -1716,11 +1724,18 @@ object AetherCoreManager {
+         }
+     }
+ 
+-    private fun watch(target: Session, process: Process) {
++    private fun watch(target: Session, process: Process, exitKey: String) {
+         try {
+             process.inputStream.bufferedReader().forEachLine { line ->
+                 relay(line, "aether")
+-                if (!target.wordSeen && isReadyWord(line)) target.wordSeen = true
++                val ready = if (target.neongAttempts.isEmpty()) isReadyWord(line) else NeongMasque.isReady(line)
++                if (!target.wordSeen && ready) {
++                    target.wordSeen = true
++                }
++                if (target.neongAttempts.isNotEmpty() && session === target &&
++                    (line.contains("MASQUE tunnel ended:") || line.contains("no usable MASQUE gateway found"))) {
++                    process.destroy()
++                }
+                 if (isNoEchKeyWord(line)) target.noEchKey = true
+                 // A core the app stopped, or one a new start replaced, is no longer the session's to end.
+                 if (target.chainEnd == null && session === target) {
+@@ -1737,6 +1752,12 @@ object AetherCoreManager {
+             LogUtil.d(AppConfig.TAG, "AetherCore: output closed: ${e.message}")
+         }
+         val exitCode = process.waitFor()
++        if (target.neongIndex + 1 < target.neongAttempts.size && session === target) {
++            target.neongIndex++
++            target.wordSeen = false
++            lifecycle.execute { open(target, target.context, target.arguments, false, exitKey) }
++            return
++        }
+         if (!release(target)) return
+         reapOrphans(target.context)
+         if (target.chainEnd != null) {
+@@ -1766,10 +1787,12 @@ object AetherCoreManager {
+         val port: Int,
+         val arguments: List<String>,
+         needsWord: Boolean,
++        val neongAttempts: List<List<String>>,
+         val context: Context,
+         val onExit: () -> Unit,
+     ) {
+-        var process: Process? = null
++        @Volatile var process: Process? = null
++        var neongIndex = 0
+ 
+         @Volatile
+         var wordSeen: Boolean = !needsWord
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt
+index 86e7ded..29603fe 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt
+@@ -68,6 +68,40 @@ object CoreConfigManager {
+                 // The key of the exit-node carries the content of that profile, so that a test tells it from a changed one.
+                 withNodeContent(routed, node)
+             }
++            val primary = configContext.resolvedOutbounds.firstOrNull { it.tag == AppConfig.TAG_PROXY }
++            val proxy = v2rayConfig.outbounds.firstOrNull { it.tag == AppConfig.TAG_PROXY }
++            if (core == null && primary?.resolvedType == CoreResolvedType.NORMAL && proxy != null &&
++                primary.entry.profile.configType in setOf(
++                    EConfigType.VLESS, EConfigType.VMESS, EConfigType.TROJAN, EConfigType.SHADOWSOCKS,
++                    EConfigType.SOCKS, EConfigType.HTTP,
++                ) && proxy.streamSettings?.network.orEmpty() in setOf("", "tcp", "raw", "grpc", "xhttp", "ws", "httpupgrade")
++            ) {
++                if (!AetherCoreManager.isSupported(context)) {
++                    return ConfigResult(false, guid, errorMessage = "Neong MASQUE requires the ARM64 core")
++                }
++                val port = AetherCoreManager.socksPort
++                val masque = AetherCore(
++                    listOf("--masque", "--bind", "${AppConfig.LOOPBACK}:$port", "--scan", "balanced"),
++                    neongAutomatic = true,
++                )
++                val routed = routeAetherThroughXray(v2rayConfig, masque, secondaryPort)
++                    ?: return secondaryPortFailure(context, guid, secondaryPort)
++                val carrier = V2rayConfig.OutboundBean(
++                    tag = NeongMasque.TAG,
++                    protocol = "socks",
++                    settings = V2rayConfig.OutboundBean.OutSettingsBean(address = AppConfig.LOOPBACK, port = port),
++                )
++                proxy.ensureSockopt().dialerProxy = carrier.tag
++                val extra = proxy.streamSettings?.xhttpSettings?.extra as? JsonObject
++                val download = extra?.get("downloadSettings")?.takeIf { it.isJsonObject }?.asJsonObject
++                if (download != null) {
++                    val sockopt = download.get("sockopt")?.takeIf { it.isJsonObject }?.asJsonObject
++                        ?: JsonObject().also { download.add("sockopt", it) }
++                    sockopt.addProperty("dialerProxy", carrier.tag)
++                }
++                v2rayConfig.outbounds.add(carrier)
++                return toConfigResult(context, configContext, v2rayConfig, routed)
++            }
+             return toConfigResult(context, configContext, v2rayConfig, core)
+         } catch (e: Exception) {
+             LogUtil.e(AppConfig.TAG, "Failed to get V2ray config", e)
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/core/NeongMasque.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/core/NeongMasque.kt
+new file mode 100644
+index 0000000..419dded
+--- /dev/null
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/core/NeongMasque.kt
+@@ -0,0 +1,35 @@
++package com.v2ray.ang.core
++
++import android.content.Context
++import android.net.ConnectivityManager
++import android.net.NetworkCapabilities
++import java.net.Inet6Address
++
++/** Automatic MASQUE options for an imported Neong proxy profile. */
++internal object NeongMasque {
++    const val TAG = "neong-masque"
++    const val ATTEMPT_SECONDS = 28L
++
++    fun attempts(context: Context, arguments: List<String>): List<List<String>> {
++        val manager = context.getSystemService(ConnectivityManager::class.java)
++        val hasIpv6 = manager?.allNetworks?.any { network ->
++            val caps = manager.getNetworkCapabilities(network)
++            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true ||
++                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return@any false
++            manager.getLinkProperties(network)?.routes?.any { route ->
++                route.isDefaultRoute && route.destination.address is Inet6Address
++            } == true
++        } ?: false
++        return attempts(hasIpv6).map { (family, transport) ->
++            arguments + listOf("--ip", family, transport, "--startup-secs", "16")
++        }
++    }
++
++    internal fun attempts(hasIpv6: Boolean): List<Pair<String, String>> =
++        (if (hasIpv6) listOf("v6", "v4") else listOf("v4")).flatMap { family ->
++            listOf(family to "--h3", family to "--h2")
++        }
++
++    fun isReady(line: String): Boolean =
++        line.contains("tunnel validated (end-to-end data confirmed); exposing socks5")
++}
+diff --git a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/UpdateCheckerManager.kt b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/UpdateCheckerManager.kt
+index 97d3840..aa499ce 100644
+--- a/V2rayNG/app/src/main/java/com/v2ray/ang/handler/UpdateCheckerManager.kt
++++ b/V2rayNG/app/src/main/java/com/v2ray/ang/handler/UpdateCheckerManager.kt
+@@ -6,7 +6,6 @@ import com.v2ray.ang.BuildConfig
+ import com.v2ray.ang.dto.CheckUpdateResult
+ import com.v2ray.ang.dto.GitHubRelease
+ import com.v2ray.ang.dto.UrlContentRequest
+-import com.v2ray.ang.extension.concatUrl
+ import com.v2ray.ang.util.HttpUtil
+ import com.v2ray.ang.util.JsonUtil
+ import com.v2ray.ang.util.LogUtil
+@@ -15,11 +14,7 @@ import kotlinx.coroutines.withContext
+ 
+ object UpdateCheckerManager {
+     suspend fun checkForUpdate(includePreRelease: Boolean = false): CheckUpdateResult = withContext(Dispatchers.IO) {
+-        val url = if (includePreRelease) {
+-            AppConfig.APP_API_URL
+-        } else {
+-            AppConfig.APP_API_URL.concatUrl("latest")
+-        }
++        val url = AppConfig.APP_API_URL
+ 
+         val proxyUsername = SettingsManager.getSocksUsername()
+         val proxyPassword = SettingsManager.getSocksPassword()
+@@ -44,18 +39,13 @@ object UpdateCheckerManager {
+                 ?: throw IllegalStateException("Failed to get response")
+         }
+ 
+-        val latestRelease = if (includePreRelease) {
+-            JsonUtil.fromJsonSafe(response, Array<GitHubRelease>::class.java)
+-                ?.firstOrNull()
+-                ?: throw IllegalStateException("No pre-release found")
+-        } else {
+-            JsonUtil.fromJsonSafe(response, GitHubRelease::class.java)
+-        }
++        val latestRelease = JsonUtil.fromJsonSafe(response, Array<GitHubRelease>::class.java)
++            ?.firstOrNull { it.tagName.startsWith("neong-v") && (includePreRelease || !it.prerelease) }
+         if (latestRelease == null) {
+             return@withContext CheckUpdateResult(hasUpdate = false)
+         }
+ 
+-        val latestVersion = latestRelease.tagName.removePrefix("v")
++        val latestVersion = latestRelease.tagName.removePrefix("neong-v")
+         LogUtil.i(
+             AppConfig.TAG,
+             "Found new version: $latestVersion (current: ${BuildConfig.VERSION_NAME})"
+diff --git a/V2rayNG/app/src/main/res/values/strings.xml b/V2rayNG/app/src/main/res/values/strings.xml
+index 2844457..e01c94b 100644
+--- a/V2rayNG/app/src/main/res/values/strings.xml
++++ b/V2rayNG/app/src/main/res/values/strings.xml
+@@ -1,6 +1,6 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="app_name" translatable="false">PattNG</string>
++    <string name="app_name" translatable="false">neong</string>
+     <string name="app_widget_name">Switch</string>
+     <string name="app_tile_name">Switch</string>
+     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
+diff --git a/V2rayNG/app/src/test/java/com/v2ray/ang/core/NeongMasqueTest.kt b/V2rayNG/app/src/test/java/com/v2ray/ang/core/NeongMasqueTest.kt
+new file mode 100644
+index 0000000..b7951f5
+--- /dev/null
++++ b/V2rayNG/app/src/test/java/com/v2ray/ang/core/NeongMasqueTest.kt
+@@ -0,0 +1,21 @@
++package com.v2ray.ang.core
++
++import org.junit.jupiter.api.Assertions.assertEquals
++import org.junit.jupiter.api.Assertions.assertFalse
++import org.junit.jupiter.api.Assertions.assertTrue
++import org.junit.jupiter.api.Test
++
++class NeongMasqueTest {
++    @Test
++    fun fallsBackWithinEachAvailableFamily() {
++        assertEquals(listOf("v6" to "--h3", "v6" to "--h2", "v4" to "--h3", "v4" to "--h2"), NeongMasque.attempts(true))
++        assertEquals(listOf("v4" to "--h3", "v4" to "--h2"), NeongMasque.attempts(false))
++    }
++
++    @Test
++    fun waitsForDataPlaneValidation() {
++        assertFalse(NeongMasque.isReady("CONNECT-IP status 200"))
++        assertTrue(NeongMasque.isReady("[+] masque tunnel validated (end-to-end data confirmed); exposing socks5"))
++        assertTrue(NeongMasque.isReady("[h2] tunnel validated (end-to-end data confirmed); exposing socks5"))
++    }
++}

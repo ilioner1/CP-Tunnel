@@ -1,0 +1,87 @@
+name: Build neong ARM64
+
+on:
+  push:
+    branches: [neong-v0.1.0]
+    paths: ['neong/**', '.github/workflows/neong.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools ndk;30.0.16248370'
+      - name: Prepare source and matching ARM64 native libraries
+        run: |
+          git init mobile
+          git -C mobile fetch --depth 1 https://github.com/patterniha/PattNG.git a9833ac19c63eecad94b9bac9ae2d95451f802e4
+          git -C mobile checkout --detach FETCH_HEAD
+          git -C mobile apply --check "$GITHUB_WORKSPACE/neong/neong.patch"
+          git -C mobile apply "$GITHUB_WORKSPACE/neong/neong.patch"
+          lib="$PWD/mobile/V2rayNG/app/libs"
+          mkdir -p "$lib/arm64-v8a"
+          curl -fSL --retry 3 -o "$lib/libv2ray.aar" https://github.com/patterniha/AndroidLibXrayLite/releases/download/v26.12.8/libv2ray.aar
+          curl -fSL --retry 3 -o pattng-arm64.apk https://github.com/patterniha/PattNG/releases/download/2.4.5-P81/PattNG_2.4.5-P81_arm64-v8a.apk
+          printf '%s\n' '636dca17b549a37ed62e65a3c2f65ee7587d4f020423b092e970d928eb0e4fb7  pattng-arm64.apk' | sha256sum -c -
+          for native in libaether.so libhev-socks5-tunnel.so libhevsockstun.so libpsiphon-tunnel-core.so liblyrebird.so; do
+            unzip -p pattng-arm64.apk "lib/arm64-v8a/$native" > "$lib/arm64-v8a/$native"
+            test -s "$lib/arm64-v8a/$native"
+          done
+      - name: Run unit tests and assemble ARM64 debug APK
+        working-directory: mobile/V2rayNG
+        run: |
+          ./gradlew :app:testPlaystoreDebugUnitTest :app:compilePlaystoreDebugKotlin :app:assemblePlaystoreDebug -PABI_FILTERS=arm64-v8a
+          apk=$(find app/build/outputs/apk/playstore/debug -name '*arm64-v8a.apk' -print -quit)
+          test -n "$apk"
+          cp "$apk" "$GITHUB_WORKSPACE/neong-arm64-v8a.apk"
+      - name: Verify APK signature and packaged libraries
+        run: |
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify neong-arm64-v8a.apk
+          unzip -Z1 neong-arm64-v8a.apk > apk-entries.txt
+          for native in libgojni.so libhev-socks5-tunnel.so libhevsockstun.so libaether.so; do
+            grep -Fx "lib/arm64-v8a/$native" apk-entries.txt
+          done
+          if grep -E '^lib/[^/]+/' apk-entries.txt | grep -v '^lib/arm64-v8a/'; then
+            exit 1
+          fi
+          sha256sum neong-arm64-v8a.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neong-arm64-v8a
+          path: |
+            neong-arm64-v8a.apk
+            SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: neong-arm64-v8a
+      - name: Publish verified preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create neong-v0.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "neong v0.1.0 ARM64 Preview" \
+            --notes "Android ARM64 preview. Signed with the runner's debug key. Source and build instructions are in neong/." \
+            neong-arm64-v8a.apk SHA256SUMS
